@@ -4,7 +4,7 @@
 
 SkidSmoke::SkidSmoke(Room* room) : GameObject(room)
 {
-    sprite.load("sprites/smoke_small.png", "sprites/smoke_small.json");
+    sprite.load("sprites/smoke_small");
     sprite.setOrigin(4, 4);
 }
 

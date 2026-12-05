@@ -1,72 +1,112 @@
-#include <json.hpp>
-#include <fstream>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
 #include "sprite.h"
 #include "assets.h"
 #include "textures.h"
 
-void Sprite::load(const std::filesystem::path& png, const std::filesystem::path& json)
+namespace
+{
+    // "walk_strip2" -> ("walk", 2); "idle" -> ("idle", 1).
+    std::pair<std::string, int> parseStripName(const std::string& stem)
+    {
+        const std::string marker = "_strip";
+        size_t at = stem.rfind(marker);
+        if (at != std::string::npos && at + marker.size() < stem.size())
+        {
+            std::string digits = stem.substr(at + marker.size());
+            if (std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; }))
+                return { stem.substr(0, at), std::max(1, std::stoi(digits)) };
+        }
+        return { stem, 1 };
+    }
+}
+
+void Sprite::load(const std::filesystem::path& path)
 {
     static std::unordered_map<std::string, std::shared_ptr<const Definition>> definitions;
 
-    std::string definitionKey = GetAssetDirectory(json).lexically_normal().generic_string();
-    auto definitionIt = definitions.find(definitionKey);
-    if (definitionIt == definitions.end())
+    const std::string key = path.lexically_normal().generic_string();
+    auto found = definitions.find(key);
+    if (found == definitions.end())
     {
-        auto parsedDefinition = std::make_shared<Definition>();
-        std::ifstream f(GetAssetDirectory(json));
-        nlohmann::ordered_json data = nlohmann::ordered_json::parse(f);
+        auto parsed = std::make_shared<Definition>();
+        // Asset-relative paths of the strips that make up this sprite.
+        std::vector<std::filesystem::path> strips;
 
-        for (auto& t : data["frames"])
+        const std::filesystem::path onDisk = GetAssetDirectory(path);
+        if (std::filesystem::is_directory(onDisk))
         {
-            Frame frame;
-            frame.rect.position = { t["frame"]["x"].get<int>(), t["frame"]["y"].get<int>() };
-            frame.rect.size = { t["frame"]["w"].get<int>(), t["frame"]["h"].get<int>() };
-            if (frame.rect.size.x > parsedDefinition->width) parsedDefinition->width = frame.rect.size.x;
-            if (frame.rect.size.y > parsedDefinition->height) parsedDefinition->height = frame.rect.size.y;
-            parsedDefinition->frames.push_back(frame);
-        }
-
-        auto& frameTags = data["meta"]["frameTags"];
-        if (frameTags.size() != 0)
-        {
-            parsedDefinition->hasAnimations = true;
-            for (auto& t : frameTags)
+            for (const auto& entry : std::filesystem::directory_iterator(onDisk))
             {
-                std::string animName = t["name"].get<std::string>();
-                Animation& animation = parsedDefinition->animations[animName];
-                animation.from = t["from"].get<int>();
-                animation.to = t["to"].get<int>();
+                if (entry.is_regular_file() && entry.path().extension() == ".png")
+                    strips.push_back(path / entry.path().filename());
             }
         }
+        else
+        {
+            const std::string base = path.filename().generic_string();
+            for (const auto& entry : std::filesystem::directory_iterator(onDisk.parent_path()))
+            {
+                if (!entry.is_regular_file() || entry.path().extension() != ".png")
+                    continue;
+                if (parseStripName(entry.path().stem().generic_string()).first == base)
+                    strips.push_back(path.parent_path() / entry.path().filename());
+            }
+            if (strips.size() > 1)
+                throw std::runtime_error("Sprite '" + key + "': more than one strip named '" + base + "'");
+        }
 
-        definitionIt = definitions.emplace(definitionKey, std::move(parsedDefinition)).first;
+        if (strips.empty())
+            throw std::runtime_error("Sprite '" + key + "': no PNG strips found");
+
+        std::sort(strips.begin(), strips.end());
+        bool folder = std::filesystem::is_directory(onDisk);
+        for (const auto& strip : strips)
+        {
+            auto [name, frameCount] = parseStripName(strip.stem().generic_string());
+            Animation animation;
+            animation.texture = strip.generic_string();
+            animation.frameCount = frameCount;
+
+            sf::Vector2u size = Textures::get(animation.texture).getSize();
+            if (size.x % frameCount != 0)
+                std::cerr << "Sprite: " << animation.texture << " is " << size.x << "px wide, which doesn't split into "
+                          << frameCount << " equal frames\n";
+            animation.frameWidth = static_cast<int>(size.x) / frameCount;
+            animation.frameHeight = static_cast<int>(size.y);
+
+            std::string animationName = folder ? name : "";
+            if (parsed->animations.count(animationName))
+                throw std::runtime_error("Sprite '" + key + "': two strips for animation '" + animationName + "'");
+            if (parsed->animations.empty())
+                parsed->defaultAnimation = animationName;
+            parsed->animations.emplace(animationName, animation);
+        }
+
+        found = definitions.emplace(key, std::move(parsed)).first;
     }
 
-    definition = definitionIt->second;
-    sprite = std::make_unique<sf::Sprite>(Textures::get(png));
-    animation.clear();
+    definition = found->second;
+    current = &definition->animations.at(definition->defaultAnimation);
+    sprite = std::make_unique<sf::Sprite>(Textures::get(current->texture));
     frame = 0.0f;
-    width = definition->width;
-    height = definition->height;
+    width = static_cast<float>(current->frameWidth);
+    height = static_cast<float>(current->frameHeight);
 }
 
 void Sprite::draw(sf::RenderTarget& target, float x, float y)
 {
-    if (!sprite || getFrameCount() == 0) return;
+    if (!sprite || !current) return;
 
-    if (definition->hasAnimations && definition->animations.find(animation) != definition->animations.end())
-    {
-        auto& animData = definition->animations.at(animation);
-        int frameCount = animData.to - animData.from + 1;
-        float visFrame = animData.from + std::fmod(frame, frameCount);
-        sprite->setTextureRect(definition->frames[visFrame].rect);
-    }
-    else
-    {
-        float visFrame = (int)frame * width;
-        sprite->setTextureRect({ { (int)visFrame, 0 }, { (int)width, (int)height } });
-    }
+    int index = static_cast<int>(std::fmod(frame, static_cast<float>(current->frameCount)));
+    sprite->setTexture(Textures::get(current->texture));
+    sprite->setTextureRect({ { index * current->frameWidth, 0 }, { current->frameWidth, current->frameHeight } });
     sprite->setPosition({ x, y });
     sprite->setOrigin(origin);
     sprite->setScale({ (flipX) ? -1.0f : 1.0f, (flipY) ? -1.0f : 1.0f });
@@ -75,8 +115,19 @@ void Sprite::draw(sf::RenderTarget& target, float x, float y)
 
 void Sprite::play(const std::string& anim)
 {
-    if (!sprite) return;
-    animation = anim;
+    if (!definition) return;
+
+    auto found = definition->animations.find(anim);
+    if (found == definition->animations.end())
+    {
+        static std::unordered_set<std::string> warned;
+        if (warned.insert(anim).second)
+            std::cerr << "Sprite: no animation '" << anim << "'\n";
+        return;
+    }
+    current = &found->second;
+    width = static_cast<float>(current->frameWidth);
+    height = static_cast<float>(current->frameHeight);
 }
 
 void Sprite::setOrigin(float x, float y)
@@ -87,16 +138,5 @@ void Sprite::setOrigin(float x, float y)
 
 int Sprite::getFrameCount()
 {
-    if (!definition->hasAnimations)
-    {
-        return definition->frames.size();
-    }
-    auto loc = definition->animations.find(animation);
-    if (loc == definition->animations.end())
-    {
-        return definition->frames.size();
-    }
-    auto& animData = loc->second;
-    int frameCount = animData.to - animData.from + 1;
-    return frameCount;
+    return current ? current->frameCount : 0;
 }

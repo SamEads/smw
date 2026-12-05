@@ -104,9 +104,7 @@ void Player::setCharacter(PlayerCharacter newCharacter)
         room->game->playerCharacter = newCharacter;
 
     const char* characterName = character == PlayerCharacter::MARIO ? "mario" : "luigi";
-    sprite.load(
-        std::string("sprites/") + characterName + "_small.png",
-        std::string("sprites/") + characterName + "_small.json");
+    sprite.load(std::string("sprites/") + characterName + "_small");
     sprite.setOrigin(16.0f, 32.0f);
 }
 
