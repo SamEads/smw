@@ -17,10 +17,8 @@ void SineQBlock::postStep()
 {
     angle += ANGULAR_SPEED;
 
-    x = originX + std::sin(angle) * ORBIT_RADIUS;
-    y = originY + std::cos(angle) * ORBIT_RADIUS - ORBIT_RADIUS;
-
-    resolveMovement();
+    moveTo(originX + std::sin(angle) * ORBIT_RADIUS,
+        originY + std::cos(angle) * ORBIT_RADIUS - ORBIT_RADIUS);
 
     QBlock::step();
 }

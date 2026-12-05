@@ -48,6 +48,13 @@ bool Solid::getWorldBounds(sf::FloatRect& bounds) const
 	return true;
 }
 
+void Solid::moveTo(float targetX, float targetY)
+{
+	x = std::round(targetX);
+	y = std::round(targetY);
+	resolveMovement();
+}
+
 void Solid::resolveMovement()
 {
 	if (!collidable) return;

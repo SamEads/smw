@@ -16,12 +16,14 @@ FetchContent_Declare(SFML
 FetchContent_MakeAvailable(SFML)
 
 file(GLOB_RECURSE MAIN_SOURCES CONFIGURE_DEPENDS "src/*.cpp" "src/*.c")
+list(REMOVE_ITEM MAIN_SOURCES ${PROJECT_SOURCE_DIR}/src/main.cpp)
 
-add_executable(${BINARY_NAME} ${MAIN_SOURCES})
-target_compile_features(${BINARY_NAME} PRIVATE cxx_std_17)
-target_link_libraries(${BINARY_NAME} PRIVATE SFML::Graphics SFML::Audio)
-# target_link_libraries(${BINARY_NAME} PRIVATE sfml-graphics sfml-audio)
-target_include_directories(${BINARY_NAME} PRIVATE
+# shared by the game and the tests
+add_library(smw_core STATIC ${MAIN_SOURCES})
+target_compile_features(smw_core PUBLIC cxx_std_17)
+target_link_libraries(smw_core PUBLIC SFML::Graphics SFML::Audio)
+# target_link_libraries(smw_core PUBLIC sfml-graphics sfml-audio)
+target_include_directories(smw_core PUBLIC
 "vendor"
 "src/core"
 "src/actors"
@@ -30,6 +32,14 @@ target_include_directories(${BINARY_NAME} PRIVATE
 "src/audio"
 "src/particles"
 )
-target_compile_definitions(${BINARY_NAME} PRIVATE SFML3)
+target_compile_definitions(smw_core PUBLIC SFML3)
+
+add_executable(${BINARY_NAME} src/main.cpp)
+target_link_libraries(${BINARY_NAME} PRIVATE smw_core)
+
+enable_testing()
+add_executable(smw_tests tests/main.cpp tests/render_tests.cpp tests/slope_tests.cpp tests/camera_tests.cpp)
+target_link_libraries(smw_tests PRIVATE smw_core)
+add_test(NAME render_tests COMMAND smw_tests WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 add_custom_target(link_target ALL COMMAND ${CMAKE_COMMAND} -E create_symlink ${ASSETS_DIR} ${CMAKE_BINARY_DIR}/bin/assets)

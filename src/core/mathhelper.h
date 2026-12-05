@@ -18,6 +18,7 @@ public:
     static int randomRange(int min, int max);
     static float randomFloat(float min, float max);
     static float lerp(float a, float b, float alpha);
+    static float pixelLerp(float previous, float current, float alpha);
 
     template <typename T, typename... Ts>
     static typename std::common_type<T, Ts...>::type choose(T first, Ts... rest)

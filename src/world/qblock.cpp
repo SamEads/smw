@@ -36,13 +36,13 @@ void QBlock::step()
 
 void QBlock::draw(sf::RenderTarget& target, float interp)
 {
-    float xx = MathHelper::lerp(xPrevious, x, interp);
-    float yy = MathHelper::lerp(yPrevious, y, interp);
+    float xx = MathHelper::pixelLerp(xPrevious, x, interp);
+    float yy = MathHelper::pixelLerp(yPrevious, y, interp);
 
     sf::Sprite sprite(Textures::get("sprites/qblock.png"));
     int frame = static_cast<int>(room->qblockAnimationFrame) % 4;
     sprite.setTextureRect({ { frame * 16, 0 }, { 16, 16 } });
-    sprite.setPosition({ std::floorf(xx), std::floorf(yy + bounceOffset) });
+    sprite.setPosition({ xx, yy + bounceOffset });
     target.draw(sprite);
 }
 

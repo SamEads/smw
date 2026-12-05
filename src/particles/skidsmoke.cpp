@@ -1,3 +1,4 @@
+#include <cmath>
 #include "skidsmoke.h"
 #include "room.h"
 
@@ -19,5 +20,5 @@ void SkidSmoke::step()
 
 void SkidSmoke::draw(sf::RenderTarget& target, float interp)
 {
-    sprite.draw(target, x, y);
+    sprite.draw(target, std::floor(x), std::floor(y));
 }

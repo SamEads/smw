@@ -20,6 +20,7 @@ public:
     static void stop(const std::shared_ptr<Sound>& sound);
     static bool isPlaying(const std::filesystem::path& path);
     static bool isPlaying(const std::shared_ptr<Sound>& sound);
+    static void setMuted(bool muted);
 
     void stop();
 };

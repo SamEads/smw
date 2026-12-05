@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include "room.h"
 #include "enums.h"
 #include "mathhelper.h"
@@ -61,9 +62,18 @@ std::vector<GameObject*> Room::queryObjects(const sf::FloatRect& area,
     return results;
 }
 
-int x_side = 0;
-float destinationY = 0;
-bool followingDown = false;
+namespace
+{
+    // Mario's resting offset from the screen center, on the side away from where he's heading.
+    constexpr int CAMERA_FOLLOW_OFFSET = 14;
+    // How far past center (the other way) Mario must get before the camera switches sides.
+    constexpr int CAMERA_SIDE_SWITCH = 40;
+    // How fast the camera swings Mario back to the resting offset, in px/tick.
+    constexpr int CAMERA_CATCH_UP = 2;
+    // How quickly the swing's on-screen velocity changes, in px/tick per tick.
+    constexpr int CAMERA_SWING_EASE = 1;
+}
+
 void Room::step()
 {
     prevCamX = camX;
@@ -112,62 +122,49 @@ void Room::step()
     }
     queuedFree.clear();
 
-    internalCamX = player->x;
-    internalCamY = player->y;
-    /*
-    // Player moved far enough left to flip the camera bias.
-    if (player->x < internalCamX - 40.0f)
-        x_side = -1;
-    // Player moved far enough right to flip the camera bias.
-    else if (player->x > internalCamX + 40.0f)
-        x_side = 1;
+    // ---- Horizontal camera (SMW style), in whole pixels.
+    // Mario keeps CAMERA_FOLLOW_OFFSET px behind center on the side he's heading
+    // away from. Moving back the other way, the camera holds still until he's
+    // CAMERA_SIDE_SWITCH px past center, then swings him over to the other
+    // side at up to CAMERA_CATCH_UP px/tick, easing into the swing from his
+    // current on-screen velocity. Standing still while carried (hspd 0), the
+    // camera moves with him.
+    prevCamLead = camLead;
+    int playerPixel = (int)std::floor(player->x);
+    int playerPixelMoved = playerPixel - (int)std::floor(player->xPrevious);
+    // Mario's offset if the camera didn't move this tick.
+    int lead = player->hspd == 0.0f ? camLead : camLead + playerPixelMoved;
 
-    constexpr float followDist = 14.0f;
-    bool snappedToTarget = false;
-    if (x_side == 1 && player->x > internalCamX - followDist)
+    if (lead < -CAMERA_SIDE_SWITCH)
+        camSide = -1;
+    else if (lead > CAMERA_SIDE_SWITCH)
+        camSide = 1;
+
+    // Past the resting offset on the side the camera has to pull him back from.
+    int target = -camSide * CAMERA_FOLLOW_OFFSET;
+    bool pastTarget = camSide == 1 ? lead > target : lead < target;
+    if (pastTarget)
     {
-        float spdmod = 0.0f;
-
-        if (player->hspd > 0.0f)
-            spdmod = std::abs(player->hspd);
-
-        if (player->x > internalCamX - (followDist - 2.0f - spdmod))
-            internalCamX += 2.0f + player->hspd;
-        else
+        if (!camSwinging)
         {
-            internalCamX = player->x + followDist;
-            snappedToTarget = true;
+            camSwinging = true;
+            camSwingVelocity = lead - camLead;
         }
+        int towardTarget = -camSide;
+        int fullSpeed = towardTarget * CAMERA_CATCH_UP;
+        if (camSwingVelocity < fullSpeed)
+            camSwingVelocity = std::min(fullSpeed, camSwingVelocity + CAMERA_SWING_EASE);
+        else if (camSwingVelocity > fullSpeed)
+            camSwingVelocity = std::max(fullSpeed, camSwingVelocity - CAMERA_SWING_EASE);
 
+        camLead += camSwingVelocity;
+        camLead = camSide == 1 ? std::max(target, camLead) : std::min(target, camLead);
     }
     else
     {
-        float spdmod = 0.0f;
-
-        if (player->hspd < 0.0f)
-            spdmod = std::abs(player->hspd);
-
-        if (x_side == -1 && player->x < internalCamX + followDist)
-        {
-            if (player->x < internalCamX + (followDist - 2.0f - spdmod))
-                internalCamX -= 2.0f - player->hspd;
-            else
-            {
-                internalCamX = player->x - followDist;
-                snappedToTarget = true;
-            }
-        }
+        camSwinging = false;
+        camLead = lead;
     }
-
-    // The snap above is an absolute recompute from the player's current,
-    // already-fully-updated position, so it already accounts for any
-    // movement that didn't come from hspd (e.g. being carried by a moving
-    // solid). Mirroring player->x - player->xPrevious on top of it
-    // double-counts that movement - since this and the plain snap alternate
-    // tick to tick while riding something slow, that overshoot shows up as
-    // a persistent back-and-forth camera jitter, not a one-time error.
-    if (!snappedToTarget && player->hspd == 0.0f)
-        internalCamX += player->x - player->xPrevious;
 
     if ((player->isOnFloor() && player->vspd == 0.0f) ||
         (player->jumping && player->isPMeterFull()))
@@ -201,10 +198,31 @@ void Room::step()
             internalCamY = player->y - 32.0f;
         }
     }
-    */
 
-    camX = MathHelper::clamp(internalCamX - std::floorf(GAME_WIDTH / 2.0f), 0, width - GAME_WIDTH);
-    camY = MathHelper::clamp(internalCamY - std::floorf(GAME_HEIGHT / 2.0f), 0, height - GAME_HEIGHT);
+    camX = MathHelper::clamp((float)(playerPixel - camLead) - std::floorf(GAME_WIDTH / 2.0f), 0, width - GAME_WIDTH);
+    camY = std::floor(MathHelper::clamp(internalCamY - std::floorf(GAME_HEIGHT / 2.0f), 0, height - GAME_HEIGHT));
+}
+
+sf::Vector2f Room::getRenderCamera(float interp) const
+{
+    float x = MathHelper::pixelLerp(prevCamX, camX, interp);
+    if (player)
+    {
+        // Mario's drawn position minus his (interpolated) offset: between ticks
+        // his on-screen x moves monotonically from one whole pixel to the next.
+        float playerX = MathHelper::pixelLerp(player->xPrevious, player->x, interp);
+        float lead = MathHelper::pixelLerp((float)prevCamLead, (float)camLead, interp);
+        x = MathHelper::clamp(playerX - lead - std::floorf(GAME_WIDTH / 2.0f), 0, width - GAME_WIDTH);
+    }
+    return { x, MathHelper::pixelLerp(prevCamY, camY, interp) };
+}
+
+sf::View Room::getCameraView(float interp) const
+{
+    sf::Vector2f cam = getRenderCamera(interp);
+    sf::View view(sf::FloatRect{ { 0, 0 }, { (float)GAME_WIDTH, (float)GAME_HEIGHT } });
+    view.setCenter({ cam.x + (GAME_WIDTH / 2.0f), cam.y + (GAME_HEIGHT / 2.0f) });
+    return view;
 }
 
 void Room::draw(sf::RenderTarget &target, float interp)
@@ -213,12 +231,7 @@ void Room::draw(sf::RenderTarget &target, float interp)
     rs.setFillColor(bgColor);
     target.draw(rs);
 
-    sf::View gameView(sf::FloatRect{ { 0, 0 }, { (float)GAME_WIDTH, (float)GAME_HEIGHT } });
-
-    float interpCamX = MathHelper::lerp(prevCamX, camX, interp);
-    float interpCamY = MathHelper::lerp(prevCamY, camY, interp);
-    gameView.setCenter({ std::floorf(interpCamX) + (GAME_WIDTH / 2.0f), std::floorf(interpCamY) + (GAME_HEIGHT / 2.0f) });
-    target.setView(gameView);
+    target.setView(getCameraView(interp));
 
     std::vector<GameObject*> sorted;
     for (auto& o : objects)

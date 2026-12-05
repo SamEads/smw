@@ -13,7 +13,7 @@ BackgroundLayer::BackgroundLayer(Room *room, const std::filesystem::path& imgPat
 void BackgroundLayer::draw(sf::RenderTarget &target, float interp)
 {
     const auto textureSize = sprite->getTexture().getSize();
-    const float camX = MathHelper::lerp(room->prevCamX, room->camX, interp);
+    const float camX = room->getRenderCamera(interp).x;
     const float width = static_cast<float>(textureSize.x);
     const float height = static_cast<float>(textureSize.y);
     const sf::View& view = target.getView();
@@ -24,8 +24,9 @@ void BackgroundLayer::draw(sf::RenderTarget &target, float interp)
     const float distanceFromBottom = static_cast<float>(room->height) - viewBottom;
     const float y = std::floorf(static_cast<float>(room->height) - height - distanceFromBottom * parallaxY);
 
-    sprite->setPosition({ (x), (y) });
+    const float snappedX = std::floorf(x);
+    sprite->setPosition({ snappedX, y });
     target.draw(*sprite);
-    sprite->setPosition({ (x + width), (y) });
+    sprite->setPosition({ snappedX + width, y });
     target.draw(*sprite);
 }

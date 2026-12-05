@@ -10,6 +10,7 @@ namespace
 {
 std::unordered_map<std::string, std::unique_ptr<sf::SoundBuffer>> buffers;
 std::vector<std::shared_ptr<Sound>> activeSounds;
+bool muted = false;
 
 std::string getSoundKey(const std::filesystem::path& path)
 {
@@ -36,6 +37,9 @@ Sound::Sound(const std::string& path, const sf::SoundBuffer& buffer) : sound(buf
 #include "../core/profiler.h"
 std::shared_ptr<Sound> Sound::play(const std::filesystem::path& soundPath, float volume, float pitch)
 {
+    if (muted)
+        return nullptr;
+
     activeSounds.erase(
         std::remove_if(activeSounds.begin(), activeSounds.end(), [](const std::shared_ptr<Sound>& sound)
         {
@@ -89,6 +93,11 @@ bool Sound::isPlaying(const std::filesystem::path& soundPath)
 bool Sound::isPlaying(const std::shared_ptr<Sound>& sound)
 {
     return sound && sound->sound.getStatus() == sf::SoundSource::Status::Playing;
+}
+
+void Sound::setMuted(bool value)
+{
+    muted = value;
 }
 
 void Sound::stop()

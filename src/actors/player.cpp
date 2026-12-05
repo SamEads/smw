@@ -112,9 +112,9 @@ void Player::setCharacter(PlayerCharacter newCharacter)
 
 void Player::draw(sf::RenderTarget &target, float interp)
 {
-    float xx = MathHelper::lerp(xPrevious, x, interp);
-    float yy = MathHelper::lerp(yPrevious, y, interp);
-    sprite.draw(target, std::floorf(xx), std::floorf(yy) + 1.0f);
+    float xx = MathHelper::pixelLerp(xPrevious, x, interp);
+    float yy = MathHelper::pixelLerp(yPrevious, y, interp);
+    sprite.draw(target, xx, yy + 1.0f);
 }
 
 void Player::onCeilingHit()

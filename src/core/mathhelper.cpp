@@ -53,8 +53,17 @@ float MathHelper::randomFloat(float min, float max)
 
 float MathHelper::lerp(float a, float b, float alpha)
 {
-    if (alpha >= 1.0f) return a;
-    if (alpha <= 0) return b;
+    if (alpha <= 0.0f) return a;
+    if (alpha >= 1.0f) return b;
     return (1.0f - alpha) * a + alpha * b;
+}
+
+float MathHelper::pixelLerp(float previous, float current, float alpha)
+{
+    float from = std::floor(previous);
+    float to = std::floor(current);
+    if (alpha <= 0.0f) return from;
+    if (alpha >= 1.0f) return to;
+    return from + std::floor((to - from) * alpha + 0.5f);
 }
 

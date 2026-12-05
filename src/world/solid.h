@@ -52,6 +52,12 @@ public:
 	virtual void onHit(HitSide side, PhysicsEntity* entity) {}
 
 protected:
+	// Moves to the target snapped to whole pixels, then resolveMovement().
+	// Moving solids should use this instead of writing x/y directly: a solid
+	// that sits on fractional positions floors to a different pixel than its
+	// rider does from tick to tick, so the two visibly jitter against each other.
+	void moveTo(float targetX, float targetY);
+
 	// Carries any Actor resting on top of this solid by this frame's delta,
 	// and pushes any Actor this solid's horizontal movement walked into.
 	// Call once from step() after updating x/y.

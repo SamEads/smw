@@ -27,9 +27,68 @@ namespace
             collision.points.size() - 1;
     }
 
+    // Even-odd point-in-polygon test.
+    bool pointInPolygon(const std::vector<sf::Vector2f>& points, sf::Vector2f point)
+    {
+        bool inside = false;
+        for (size_t i = 0, j = points.size() - 1; i < points.size(); j = i++)
+        {
+            const auto& a = points[i];
+            const auto& b = points[j];
+            if ((a.y > point.y) != (b.y > point.y) &&
+                point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x)
+                inside = !inside;
+        }
+        return inside;
+    }
+
+    // Whether edge `index` of `solid` can be stood on. Every polyline edge is a
+    // one-way floor. A polygon edge is a floor only if the solid is below it:
+    // otherwise its underside (e.g. the base of a hill resting on the ground)
+    // competes with the real surface and wins when the feet are level with it.
+    bool isFloorEdge(const Solid& solid, size_t index)
+    {
+        if (solid.shape != CollisionShape::Polygon)
+            return true;
+        const auto& first = solid.points[index];
+        const auto& second = solid.points[(index + 1) % solid.points.size()];
+        sf::Vector2f mid = (first + second) * 0.5f;
+        return pointInPolygon(solid.points, { mid.x, mid.y + 0.5f });
+    }
+
+    // Whether edge `index` of a polygon is an underside the head can bonk.
+    bool isCeilingEdge(const Solid& solid, size_t index)
+    {
+        if (solid.shape != CollisionShape::Polygon)
+            return false;
+        const auto& first = solid.points[index];
+        const auto& second = solid.points[(index + 1) % solid.points.size()];
+        sf::Vector2f mid = (first + second) * 0.5f;
+        return pointInPolygon(solid.points, { mid.x, mid.y - 0.5f });
+    }
+
     bool solidVerticalEdge(const sf::Vector2f& first, const sf::Vector2f& second, float top, float bottom)
     {
         return bottom > std::min(first.y, second.y) && top < std::max(first.y, second.y);
+    }
+
+    bool isInternalFace(const Room& room, const Solid& self, float faceX, bool neighborOnLeft,
+        float spanTop, float spanBottom)
+    {
+        for (const auto& o : room.objects)
+        {
+            const Solid* other = dynamic_cast<const Solid*>(o.get());
+            if (!other || other == &self || !other->collidable ||
+                other->shape != CollisionShape::Rectangle || other->height <= 2.0f)
+                continue;
+
+            float edge = neighborOnLeft ? other->x + other->width : other->x;
+            if (std::abs(edge - faceX) < COLLISION_EPSILON &&
+                other->y <= spanTop + COLLISION_EPSILON &&
+                other->y + other->height >= spanBottom - COLLISION_EPSILON)
+                return true;
+        }
+        return false;
     }
 }
 
@@ -85,7 +144,10 @@ void PhysicsEntity::move()
                 {
                     const auto& first = c.points[index];
                     const auto& second = c.points[(index + 1) % c.points.size()];
+                    // Vertical edges only; a zero-length edge (duplicate vertex)
+                    // would otherwise act as an invisible wall at that point.
                     if (std::abs(second.x - first.x) >= COLLISION_EPSILON ||
+                        std::abs(second.y - first.y) < COLLISION_EPSILON ||
                         !solidVerticalEdge(first, second, top, bottom))
                         continue;
 
@@ -127,7 +189,9 @@ void PhysicsEntity::move()
             float contactBottom = previousBottom + (currentBottom - previousBottom) * contactTime;
             bool approachingTop = contactTop < c.y && contactBottom <= c.y + ONE_WAY_TOLERANCE;
 
-            if (contactBottom > c.y && contactTop < c.y + c.height && !approachingTop)
+            if (contactBottom > c.y && contactTop < c.y + c.height && !approachingTop &&
+                !isInternalFace(*room, c, c.x, true,
+                    std::max(contactTop, c.y), std::min(contactBottom, c.y + c.height)))
             {
                 x = c.x - collider.position.x - collider.size.x;
                 hspd = 0.0f;
@@ -142,7 +206,9 @@ void PhysicsEntity::move()
             float contactBottom = previousBottom + (currentBottom - previousBottom) * contactTime;
             bool approachingTop = contactTop < c.y && contactBottom <= c.y + ONE_WAY_TOLERANCE;
 
-            if (contactBottom > c.y && contactTop < c.y + c.height && !approachingTop)
+            if (contactBottom > c.y && contactTop < c.y + c.height && !approachingTop &&
+                !isInternalFace(*room, c, c.x + c.width, false,
+                    std::max(contactTop, c.y), std::min(contactBottom, c.y + c.height)))
             {
                 x = c.x + c.width - collider.position.x;
                 hspd = 0.0f;
@@ -176,6 +242,7 @@ void PhysicsEntity::move()
                 float previousTop = previousY + collider.position.y;
                 
                 float currentFloor = 0.0f;
+                float currentFloorGradient = 0.0f; // |dy/dx| of the edge currentFloor is on
                 float previousFloor = 0.0f;
                 bool hasCurrentFloor = false;
                 bool hasPreviousFloor = false;
@@ -188,17 +255,20 @@ void PhysicsEntity::move()
                 {
                     const auto& first = c.points[index];
                     const auto& second = c.points[(index + 1) % c.points.size()];
+                    bool floorEdge = isFloorEdge(c, index);
+                    bool ceilingEdge = isCeilingEdge(c, index);
                     float candidate = 0.0f;
                     if (edgeHeightAtX(first, second, centerX, candidate))
                     {
-                        if (!hasCurrentFloor || std::abs(candidate - previousBottom) <
-                            std::abs(currentFloor - previousBottom))
+                        if (floorEdge && (!hasCurrentFloor || std::abs(candidate - previousBottom) <
+                            std::abs(currentFloor - previousBottom)))
                         {
                             currentFloor = candidate;
+                            currentFloorGradient = std::abs((second.y - first.y) / (second.x - first.x));
                             hasCurrentFloor = true;
                         }
-                        if (!hasCurrentCeiling || std::abs(candidate - previousTop) <
-                            std::abs(currentCeiling - previousTop))
+                        if (ceilingEdge && (!hasCurrentCeiling || std::abs(candidate - previousTop) <
+                            std::abs(currentCeiling - previousTop)))
                         {
                             currentCeiling = candidate;
                             hasCurrentCeiling = true;
@@ -206,14 +276,14 @@ void PhysicsEntity::move()
                     }
                     if (edgeHeightAtX(first, second, previousCenterX, candidate))
                     {
-                        if (!hasPreviousFloor ||
-                            std::abs(candidate - previousBottom) < std::abs(previousFloor - previousBottom))
+                        if (floorEdge && (!hasPreviousFloor ||
+                            std::abs(candidate - previousBottom) < std::abs(previousFloor - previousBottom)))
                         {
                             previousFloor = candidate;
                             hasPreviousFloor = true;
                         }
-                        if (!hasPreviousCeiling ||
-                            std::abs(candidate - previousTop) < std::abs(previousCeiling - previousTop))
+                        if (ceilingEdge && (!hasPreviousCeiling ||
+                            std::abs(candidate - previousTop) < std::abs(previousCeiling - previousTop)))
                         {
                             previousCeiling = candidate;
                             hasPreviousCeiling = true;
@@ -221,16 +291,26 @@ void PhysicsEntity::move()
                     }
                 }
 
-                bool wasOnPolyline = c.shape == CollisionShape::Polyline && hasPreviousFloor && std::abs(previousBottom - previousFloor) <= 1.0f;
+                // Standing on this surface last tick: lets the feet follow it
+                // downhill instead of leaving it for a tick. The reach grows with
+                // how steep the slope under the new position is, so fast movement
+                // down a very steep slope (2px drop per 1px across) stays glued,
+                // while a real drop-off (vertical edge, flat below) still only
+                // catches within ONE_WAY_TOLERANCE.
+                bool wasOnSurface = hasPreviousFloor && std::abs(previousBottom - previousFloor) <= 1.0f;
+                float downhillReach = ONE_WAY_TOLERANCE +
+                    std::abs(centerX - previousCenterX) * currentFloorGradient;
 
                 bool canCatchDownhill =
-                    wasOnPolyline && hasCurrentFloor &&
+                    wasOnSurface && hasCurrentFloor &&
                     currentFloor >= previousFloor &&
-                    currentFloor - previousFloor <= ONE_WAY_TOLERANCE;
+                    currentFloor - previousFloor <= downhillReach;
 
+                // Feet up to ONE_WAY_TOLERANCE below the surface still count as
+                // on top of it: the step-up that lets you walk onto a slope from
+                // flat ground (for polylines and polygons alike).
                 if (vspd >= 0.0f && hasCurrentFloor &&
-                    (c.shape == CollisionShape::Polyline || hasPreviousFloor) &&
-                    (previousBottom <= (hasPreviousFloor ? previousFloor : currentFloor) + (c.shape == CollisionShape::Polyline ? ONE_WAY_TOLERANCE : 0.0f)) &&
+                    previousBottom <= (hasPreviousFloor ? previousFloor : currentFloor) + ONE_WAY_TOLERANCE &&
                     (currentBottom >= currentFloor || canCatchDownhill))
                 {
                     y = currentFloor - collider.position.y - collider.size.y;
@@ -242,7 +322,7 @@ void PhysicsEntity::move()
                         const auto& first = c.points[index];
                         const auto& second = c.points[(index + 1) % c.points.size()];
                         float edgeY = 0.0f;
-                        if (edgeHeightAtX(first, second, centerX, edgeY) &&
+                        if (isFloorEdge(c, index) && edgeHeightAtX(first, second, centerX, edgeY) &&
                             std::abs(edgeY - currentFloor) < COLLISION_EPSILON)
                         {
                             slopeAngle = std::atan2(second.y - first.y, second.x - first.x);
@@ -356,7 +436,7 @@ void PhysicsEntity::move()
                 float candidateY = 0.0f;
                 const auto& first = c->points[index];
                 const auto& second = c->points[(index + 1) % c->points.size()];
-                if (!edgeHeightAtX(first, second, centerX, candidateY))
+                if (!isFloorEdge(*c, index) || !edgeHeightAtX(first, second, centerX, candidateY))
                     continue;
 
                 float distance = std::abs(feetY - candidateY);

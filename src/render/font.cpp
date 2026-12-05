@@ -17,6 +17,7 @@ void Font::initialize(std::filesystem::path sprite, int charWidth, int charHeigh
 
 void Font::draw(const std::string &text, sf::RenderTarget &target, float x, float y, sf::Color color, Alignment alignment)
 {
+    if (!this->sprite) return;
     sf::Sprite& sprite = *this->sprite.get();
     sprite.setColor(color);
 
