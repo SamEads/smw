@@ -534,10 +534,16 @@ export class Tools {
     const { x, y } = this.objectPaintSpot(p);
     const key = `${x},${y}`;
     if (drag.placed.has(key)) return;
+    const first = drag.placed.size === 0;
     drag.placed.add(key);
-    // Painting over the same object again doesn't stack a copy on it.
-    if (drag.layer.objects.some((o) => o.type === editor.objectType && o.x === x && o.y === y)) return;
-    drag.layer.objects.push({ type: editor.objectType, x, y });
+    // Never stack an object on its twin. While dragging, also skip any spot
+    // where it would overlap one of its own kind, even partly; a deliberate
+    // click may overlap, for things placed closer together than their size.
+    const object = { type: editor.objectType, x, y };
+    const box = editor.renderer.objectBounds(object);
+    const blocked = (o) => o.type === object.type && ((o.x === x && o.y === y) || (!first && this.touches(o, box)));
+    if (drag.layer.objects.some(blocked)) return;
+    drag.layer.objects.push(object);
     editor.mark();
   }
 
