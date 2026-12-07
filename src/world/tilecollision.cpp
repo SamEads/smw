@@ -21,7 +21,6 @@ namespace
         bool used = false;
     };
 
-    // Point key for joining segments: quarter-pixel precision.
     std::pair<long, long> keyOf(sf::Vector2f point)
     {
         return { std::lround(point.x * 4.0f), std::lround(point.y * 4.0f) };
@@ -32,8 +31,6 @@ namespace
         return a.x * b.y - a.y * b.x;
     }
 
-    // A one-way line, oriented with the tile. Returns false if, after the
-    // orientation, the side you'd stand on no longer faces up.
     bool orientedFloor(sf::Vector2f from, sf::Vector2f to, std::uint32_t value, float size, Segment& out)
     {
         sf::Vector2f mid = (from + to) * 0.5f;
@@ -55,8 +52,6 @@ namespace
         return true;
     }
 
-    // The part of a size x size tile below the line through a and b (a.x < b.x),
-    // as a convex polygon in tile-local coordinates (Sutherland-Hodgman clip).
     std::vector<sf::Vector2f> belowLine(sf::Vector2f a, sf::Vector2f b, float size)
     {
         if (a.x > b.x)
@@ -84,7 +79,7 @@ namespace
                 result.push_back(intersect(current, next));
         }
 
-        // Drop near-duplicate points (where the line passes through a corner).
+        // drop near-duplicate points
         std::vector<sf::Vector2f> cleaned;
         for (const auto& point : result)
         {
@@ -183,7 +178,7 @@ namespace
             while (Segment* previous = take(byEnd, points.front()))
                 points.insert(points.begin(), previous->from);
 
-            // Merge runs of collinear points (long flat floors become one edge).
+            // nmerge runs of collinear points (long flat floors -> one edge)
             std::vector<sf::Vector2f> merged;
             for (const auto& point : points)
             {
@@ -247,7 +242,7 @@ int buildTileCollision(Room& room, const TilemapLayer& layer, const TilesetInfo&
                 }
                 else
                 {
-                    // Above the line is below it with the tile turned over.
+                    // above the line is below it with the tile turned over
                     const auto turned = [&](sf::Vector2f point)
                     {
                         return behavior.ceiling ? sf::Vector2f(point.x, size - point.y) : point;
