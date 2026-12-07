@@ -1,5 +1,4 @@
-// Talks to the editor's backend: the application in editor/app (smw_editor),
-// or editor/server.py.
+// Talks to the editor's backend: the application in editor/app (smw_editor).
 
 async function request(method, url, body) {
   const options = { method, headers: { "X-Editor": "1" } };
@@ -27,11 +26,10 @@ export const api = {
     if (!response.ok) throw new Error("can't open assets/project.json");
     return response.json();
   },
-  // How the game draws an object: { png, origin, body }, { empty: true }, or
-  // null from a backend that can't say (editor/server.py).
+  // How the game draws an object: { png, origin, body }, or { empty: true }
+  // if it draws nothing or can't make the object.
   async preview(object) {
     const response = await fetch(`/api/preview?object=${encodeURIComponent(JSON.stringify(object))}`, { headers: { "X-Editor": "1" } });
-    if (response.status === 404) return null;
     return response.json().catch(() => ({ empty: true }));
   },
   // Art changed on disk: the backend should read it again.

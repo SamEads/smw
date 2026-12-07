@@ -5,7 +5,7 @@ Two kinds of JSON file, both plain text that is easy to diff:
 - `assets/project.json`: what exists. Tilesets, their themes and tile behaviors, and object types. The game and the level editor both read it.
 - `assets/levels/<name>.json`: one level. Tile, image and object layers, music and extra collision shapes.
 
-Edit them with the level editor (`python3 editor/server.py`, see [editor/README.md](../editor/README.md)) or by hand. The game reloads both while it runs. Saving either file swaps in the new level and keeps the player and camera where they were. If a file fails to load, the error is printed and the current level keeps running.
+Edit them with the level editor (`build/bin/smw_editor`, see [editor/README.md](../editor/README.md)) or by hand. The game reloads both while it runs. Saving either file swaps in the new level and keeps the player and camera where they were. If a file fails to load, the error is printed and the current level keeps running.
 
 ## Tilesets
 

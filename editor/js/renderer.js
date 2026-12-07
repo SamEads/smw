@@ -234,8 +234,8 @@ export class Renderer {
 
   drawObject(object, world, selected) {
     const ctx = this.ctx;
-    // The game's own picture of it, if the backend makes those; else the
-    // sprite project.json names for the type.
+    // The game's own picture of it; until that arrives, the sprite
+    // project.json names for the type.
     const preview = objectPreview(object);
     const sprite = preview ? null : this.editor.project.objectSprite(object.type, object);
     world();

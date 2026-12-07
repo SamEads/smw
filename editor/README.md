@@ -21,8 +21,6 @@ sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev   # Ubuntu
 
 Without them `smw_editor` still builds, and opens in the browser.
 
-`python3 editor/server.py` is the older way to run it, with no build: it serves the same page to the browser and asks the built game to check levels.
-
 ## Working with the game
 
 - **Save** (Ctrl+S) writes the level, and `project.json` if you changed tile behaviors. A running game reloads the level immediately and keeps the player where he was.
@@ -65,7 +63,7 @@ The same tools do different jobs when an object layer is active:
 
 Objects are shown as the game draws them: the application makes each kind of object with its fields, draws it once with the game's own code, and hands the page the picture, along with where its origin is. So a recoloured koopa, or anything else an object's drawing code does, shows up in the editor without any editor code. An object can also look different in the editor than in the game by overriding `GameObject::drawInEditor()` in C++: the orbiting block (`src/world/sineqblock.cpp`) uses it to show the circle it travels. Art edited elsewhere is picked up when you come back to the editor.
 
-(With `server.py`, which can't run the game's code, objects fall back to the `sprite`, `origin` and `size` that `project.json` gives their type.)
+(While a picture is on its way, or if the game refuses to make the object, it falls back to the `sprite`, `origin` and `size` that `project.json` gives its type.)
 
 An object type with no sprite but a size, such as `pipe` and `door`, is drawn as a labelled box: its name inside, an arrow for the way in, and where it leads underneath. Fill in `name` and `to` in the inspector to connect areas (see [pipes and doors](../docs/level-format.md#pipes-and-doors)); the check after each save reports a `to` that leads nowhere.
 
@@ -77,7 +75,6 @@ Tick **Behaviors** above the palette, select tiles, and choose None, Solid, Semi
 
 ```
 app/main.cpp      the application: window, static files, API (list / save levels, save project, play, check)
-server.py         the same API from Python, for running without a build
 index.html        layout
 style.css
 js/main.js        editor state, undo/redo, input, load/save

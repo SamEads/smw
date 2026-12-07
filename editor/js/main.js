@@ -82,7 +82,7 @@ class Editor {
   async start() {
     setImageLoadHandler((what) => {
       // (An object's picture arriving only concerns objects.)
-      if (what.startsWith("{") || what === "previews") {
+      if (what.startsWith("{")) {
         this.render();
         if (this.mode === "objects") this.ui.refreshToolPanel();
         return;
