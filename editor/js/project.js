@@ -173,6 +173,20 @@ export class Project {
     });
   }
 
+  // An object type with no sprite but a size is a zone: an area, like a pipe
+  // mouth or a door, that the game doesn't draw. Its { w, h }, or null.
+  objectZone(type) {
+    const info = this.data.objects[type];
+    if (!info || info.sprite || !Array.isArray(info.size)) return null;
+    return { w: info.size[0] || 16, h: info.size[1] || 16 };
+  }
+
+  // An object's value for one of its type's fields: its own, or the default.
+  objectValue(object, name) {
+    if (object[name] !== undefined) return object[name];
+    return this.objectFields(object.type).find((field) => field.name === name)?.default ?? null;
+  }
+
   // How to draw an object type: { img, sx, sy, w, h, ox, oy } (img may not be
   // ready). With `object`, in the colours its fields pick.
   objectSprite(type, object = null) {

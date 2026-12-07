@@ -8,6 +8,7 @@
 #include "playercharacter.h"
 
 class Holdable;
+class Warp;
 
 class Player : public PhysicsEntity
 {
@@ -70,6 +71,33 @@ private:
     void decelerate(float baseDecel);
 
 public:
+    // One leg of a trip through a pipe or door (see world/warp.h): going in,
+    // or coming out the other end. The player moves steadily for a number of
+    // frames, with no control and no collision, while the rest of the room
+    // waits.
+    struct Travel
+    {
+        enum class Fade { None, Out, In };
+
+        float dx = 0.0f, dy = 0.0f; // px per frame
+        int frames = 0;
+        // The part of the world the player shows in (the pipe hides the
+        // rest). No size: everywhere.
+        sf::FloatRect visible;
+        const char* animation = "pipe";
+        // Which way to face; 0 = as they are.
+        int facing = 0;
+        // Going in: where the pipe or door leads (its `to`). The game takes it from there.
+        std::string then;
+        // The screen goes dark at the end of the way in, and back at the start of the way out.
+        Fade fade = Fade::None;
+    };
+    void travel(const Travel& leg);
+    bool travelling() const { return travelFrames > 0; }
+    // The pipe or door the player last used. Having come out of it, it won't
+    // take them back in until they've let go of its direction.
+    const Warp* arrivedAt = nullptr;
+
     PlayerCharacter character = PlayerCharacter::MARIO;
 
     // current moving direction
@@ -204,4 +232,10 @@ public:
 
 protected:
     void onCeilingHit() override;
+
+private:
+    void stepTravel();
+
+    Travel travelLeg;
+    int travelFrames = 0; // left of travelLeg
 };

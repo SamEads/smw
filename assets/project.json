@@ -220,6 +220,37 @@
       "sprite": "sprites/mario_small/idle.png",
       "origin": [16, 32]
     },
+    "pipe": {
+      "size": [32, 32],
+      "fields": {
+        "direction": {
+          "options": [
+            "down",
+            "up",
+            "left",
+            "right"
+          ],
+          "default": "down"
+        },
+        "name": {
+          "default": ""
+        },
+        "to": {
+          "default": ""
+        }
+      }
+    },
+    "door": {
+      "size": [16, 32],
+      "fields": {
+        "name": {
+          "default": ""
+        },
+        "to": {
+          "default": ""
+        }
+      }
+    },
     "qblock": {
       "sprite": "sprites/qblock.png",
       "origin": [0, 0],

@@ -239,6 +239,8 @@ export class Renderer {
     const box = this.objectBounds(object);
     if (sprite && ready(sprite.img)) {
       ctx.drawImage(sprite.img, sprite.sx, sprite.sy, sprite.w, sprite.h, object.x - sprite.ox, object.y - sprite.oy, sprite.w, sprite.h);
+    } else if (this.editor.project.objectZone(object.type)) {
+      this.drawZone(object, box);
     } else {
       ctx.fillStyle = "rgba(255,0,255,0.6)";
       ctx.fillRect(box.x, box.y, box.w, box.h);
@@ -250,8 +252,69 @@ export class Renderer {
     }
   }
 
+  // A zone (a pipe mouth, a door): its area, an arrow for the way in if it
+  // has a direction, its name inside and where it leads underneath.
+  drawZone(object, box) {
+    const ctx = this.ctx;
+    const project = this.editor.project;
+    const S = this.scale;
+    ctx.fillStyle = "rgba(60, 200, 230, 0.28)";
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.lineWidth = 1 / S;
+    ctx.strokeStyle = "rgba(20, 110, 140, 0.95)";
+    ctx.strokeRect(box.x + 0.5 / S, box.y + 0.5 / S, box.w - 1 / S, box.h - 1 / S);
+
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    const direction = project.objectValue(object, "direction");
+    const turn = { down: 0, left: Math.PI / 2, up: Math.PI, right: -Math.PI / 2 }[direction];
+    if (turn !== undefined) {
+      // Drawn pointing down, then turned.
+      const r = Math.min(box.w, box.h) / 2 - 4;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(turn);
+      ctx.fillStyle = "rgba(20, 110, 140, 0.9)";
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.3, -r);
+      ctx.lineTo(r * 0.3, -r);
+      ctx.lineTo(r * 0.3, 0);
+      ctx.lineTo(r * 0.8, 0);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-r * 0.8, 0);
+      ctx.lineTo(-r * 0.3, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Text stays the same size on screen, whatever the zoom.
+    const px = 11 / S;
+    ctx.font = `600 ${px}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    const label = (text, y, color) => {
+      ctx.lineWidth = 3 / S;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.strokeText(text, cx, y);
+      ctx.fillStyle = color;
+      ctx.fillText(text, cx, y);
+    };
+    const name = project.objectValue(object, "name");
+    const to = project.objectValue(object, "to");
+    ctx.textBaseline = "middle";
+    label(name || object.type, cy, name ? "#0b3c4c" : "rgba(11, 60, 76, 0.6)");
+    if (to) {
+      ctx.textBaseline = "top";
+      label(`→ ${to}`, box.y + box.h + 2 / S, "#0b3c4c");
+    }
+    ctx.textAlign = "start";
+    ctx.textBaseline = "alphabetic";
+  }
+
   // World-space box an object occupies (for picking and outlines).
   objectBounds(object) {
+    const zone = this.editor.project.objectZone(object.type);
+    if (zone) return { x: object.x, y: object.y, w: zone.w, h: zone.h };
     const sprite = this.editor.project.objectSprite(object.type);
     if (!sprite) return { x: object.x, y: object.y, w: 16, h: 16 };
     return { x: object.x - sprite.ox, y: object.y - sprite.oy, w: sprite.w, h: sprite.h };

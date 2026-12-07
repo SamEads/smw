@@ -47,6 +47,8 @@ The same tools do different jobs when an object layer is active:
 | M | Select | Click an object to select it, Ctrl+click to add or remove one, or drag a box around several. Drag a selected object to move them all, Alt+drag to move a copy. Arrows nudge by 1 px (Shift: one grid step). Ctrl+C / X / V, Ctrl+A, Delete. With one object selected, the inspector edits its x, y and depth, the fields its type declares in `project.json` (a koopa's color, say; see [the level format](../docs/level-format.md)), and any other properties as JSON. Objects are drawn in the colour they've picked. |
 | E | Eraser | Click or drag over objects to delete them. |
 
+An object type with no sprite but a size, such as `pipe` and `door`, is drawn as a labelled box: its name inside, an arrow for the way in, and where it leads underneath. Fill in `name` and `to` in the inspector to connect areas (see [pipes and doors](../docs/level-format.md#pipes-and-doors)); the check after each save reports a `to` that leads nowhere.
+
 ## Tile behaviors
 
 Tick **Behaviors** above the palette, select tiles, and choose None, Solid, Semisolid, Slope (one-way), Solid slope (solid below the line) or Ceiling slope (solid above it, for tiles drawn as an underside). For slopes, drag across the zoomed tile to draw the line, or use a preset. This edits `project.json`, so it applies to every level. The collision overlay (C) draws exactly what the game builds from the tiles. `js/collision.js` is a port of `src/world/tilecollision.cpp`; keep the two in step.

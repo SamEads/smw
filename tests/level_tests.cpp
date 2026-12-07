@@ -41,6 +41,7 @@
 #include "shard.h"
 #include "shell.h"
 #include "sineqblock.h"
+#include "warp.h"
 #include "skidsmoke.h"
 #include "smallstars.h"
 #include "solid.h"
@@ -1871,6 +1872,313 @@ namespace
         }
     }
 
+    // ------------------------------------------------------- pipes and doors
+
+    // Two areas joined by pipes, built from data: "main" (a floor at y 160,
+    // time 300) and "bonus" (a floor at y 100, its own time 50, which must be
+    // ignored). `tick` steps the level and follows warps, as the game loop does.
+    struct WarpWorld
+    {
+        Game game;
+        std::unique_ptr<Level> level;
+        int swaps = 0;
+        bool failLoads = false;
+
+        static nlohmann::json area(const std::string& name)
+        {
+            nlohmann::json data = levelData(40, 15);
+            data["shapes"] = nlohmann::json::array();
+            auto floor = [&](float x, float y, float w) {
+                data["shapes"].push_back({ { "kind", "rect" }, { "position", { x, y } }, { "size", { w, 16.0f } } });
+            };
+            auto& objects = data["layers"][1]["objects"];
+            if (name == "main")
+            {
+                data["time"] = 300;
+                floor(0, 160, 640);
+                objects = { { { "type", "player_start" }, { "x", 40 }, { "y", 160 } } };
+                objects.push_back({ { "type", "pipe" }, { "x", 96 }, { "y", 160 }, { "name", "a" }, { "to", "bonus:b" } });
+                objects.push_back({ { "type", "door" }, { "x", 200 }, { "y", 128 }, { "name", "d1" }, { "to", ":d2" } });
+                objects.push_back({ { "type", "door" }, { "x", 520 }, { "y", 128 }, { "name", "d2" } });
+                // A wall with a sideways pipe in it, and where that comes out.
+                data["shapes"].push_back({ { "kind", "rect" }, { "position", { 320, 96 } }, { "size", { 32, 64 } } });
+                objects.push_back({ { "type", "pipe" }, { "x", 320 }, { "y", 128 }, { "direction", "right" }, { "name", "r1" }, { "to", ":r2" } });
+                objects.push_back({ { "type", "pipe" }, { "x", 440 }, { "y", 128 }, { "direction", "right" }, { "name", "r2" } });
+                // A hanging pipe (its mouth at y 100) that leads to the bonus area's start.
+                objects.push_back({ { "type", "pipe" }, { "x", 260 }, { "y", 68 }, { "direction", "up" }, { "name", "u" }, { "to", "bonus" } });
+            }
+            else
+            {
+                data["time"] = 50;
+                floor(0, 100, 640);
+                objects = { { { "type", "player_start" }, { "x", 60 }, { "y", 100 } } };
+                objects.push_back({ { "type", "pipe" }, { "x", 200 }, { "y", 100 }, { "name", "b" }, { "to", "main:a" } });
+            }
+            return data;
+        }
+
+        std::unique_ptr<Level> load(const std::string& name)
+        {
+            if (failLoads)
+                throw std::runtime_error("no such area");
+            auto loaded = std::make_unique<Level>(area(name), &game);
+            loaded->path = name + ".json";
+            return loaded;
+        }
+
+        WarpWorld()
+        {
+            Keys::keys.fill(false);
+            Keys::keysLast.fill(false);
+            level = load("main");
+        }
+
+        ~WarpWorld()
+        {
+            Keys::keys.fill(false);
+            Keys::keysLast.fill(false);
+        }
+
+        Player& player() { return *level->player; }
+
+        void place(float x, float y)
+        {
+            player().x = player().xPrevious = x;
+            player().y = player().yPrevious = y;
+            player().hspd = player().vspd = 0.0f;
+        }
+
+        void tick(std::initializer_list<sf::Keyboard::Scancode> held = {})
+        {
+            Keys::keysLast = Keys::keys;
+            Keys::keys.fill(false);
+            for (auto key : held)
+                Keys::keys[static_cast<size_t>(key)] = true;
+            level->step();
+            if (Level::followWarp(level, [this](const std::string& name) { return load(name); }))
+                ++swaps;
+        }
+
+        void ticks(int count, std::initializer_list<sf::Keyboard::Scancode> held = {})
+        {
+            for (int i = 0; i < count; ++i)
+                tick(held);
+        }
+
+        // Steps until the player is under control again; false if that takes too long.
+        bool arrive(std::initializer_list<sf::Keyboard::Scancode> held = {}, int limit = 200)
+        {
+            for (int i = 0; i < limit && player().travelling(); ++i)
+                tick(held);
+            return !player().travelling();
+        }
+    };
+
+    void testWarps()
+    {
+        const auto DOWN = sf::Keyboard::Scancode::Down, UP = sf::Keyboard::Scancode::Up, RIGHT = sf::Keyboard::Scancode::Right;
+
+        {
+            // Down a pipe into another area and back.
+            WarpWorld world;
+            world.place(112, 160);
+            world.ticks(90);
+            check(world.player().isOnFloor() && !world.player().travelling() && world.level->levelTime == 298,
+                "standing on a pipe does nothing by itself (time %d)", world.level->levelTime);
+            world.place(140, 160);
+            world.ticks(5, { DOWN });
+            check(!world.player().travelling(), "nor does ducking beside it");
+
+            world.place(112, 160);
+            world.ticks(2);
+            const int timeBefore = world.level->levelTime;
+            world.tick({ DOWN });
+            check(world.player().travelling(), "holding Down on top of it starts the trip");
+            world.ticks(10, { DOWN });
+            check(world.player().y > 165.0f && world.player().x == 112.0f && world.swaps == 0, "the player sinks into it (y %g)", world.player().y);
+            for (int i = 0; i < 40 && world.swaps == 0; ++i)
+                world.tick({ DOWN });
+            check(world.swaps == 1 && world.level->name() == "bonus", "and ends up in the other area ('%s')", world.level->name().c_str());
+            check(!world.game.pendingWarp, "the trip is over as far as the game knows");
+            check(world.player().travelling() && world.player().x == 216.0f && world.player().y > 100.0f && world.level->fade > 0.0f,
+                "inside the pipe it leads to, coming out in the dark (x %g y %g)", world.player().x, world.player().y);
+            const bool out = world.arrive({ DOWN });
+            check(out && world.player().x == 216.0f && world.player().y == 100.0f && world.level->fade == 0.0f,
+                "out on top of that pipe (x %g y %g)", world.player().x, world.player().y);
+            check(world.level->timeLimit == 300 && world.level->levelTime == timeBefore,
+                "the clock came along and didn't run during the trip (%d of %d, was %d)", world.level->levelTime,
+                world.level->timeLimit, timeBefore);
+            // (The player rests 14 px left of the middle of the screen.)
+            check(world.level->camX == 216.0f + 14.0f - GAME_WIDTH / 2.0f, "the camera is there already (camX %g)", world.level->camX);
+            const float camX = world.level->camX;
+            world.ticks(30, { DOWN });
+            check(!world.player().travelling() && world.swaps == 1, "still holding Down doesn't send them straight back");
+            check(std::fabs(world.level->camX - camX) <= 2.0f, "and the camera isn't still catching up (%g -> %g)", camX, world.level->camX);
+            world.ticks(3);
+            world.tick({ DOWN });
+            check(world.player().travelling(), "letting go and pressing again does");
+            for (int i = 0; i < 40 && world.swaps == 1; ++i)
+                world.tick({ DOWN });
+            const bool back = world.arrive();
+            check(world.swaps == 2 && back && world.level->name() == "main" && world.player().x == 112.0f && world.player().y == 160.0f,
+                "back out of the first pipe (x %g y %g)", world.player().x, world.player().y);
+        }
+        {
+            // A door to another door in the same area.
+            WarpWorld world;
+            world.place(208, 160);
+            world.ticks(3);
+            world.ticks(3, { DOWN });
+            check(!world.player().travelling(), "a door doesn't open for Down");
+            world.tick({ UP });
+            check(world.player().travelling(), "it opens for Up");
+            const Level* before = world.level.get();
+            const bool there = world.arrive({ UP });
+            check(there && world.level.get() == before && world.swaps == 0, "a trip within the area doesn't reload it");
+            check(world.player().x == 528.0f && world.player().y == 160.0f, "the player stands at the other door (x %g y %g)",
+                world.player().x, world.player().y);
+            check(world.level->camX > 300.0f, "with the camera on them (camX %g)", world.level->camX);
+            world.ticks(20, { UP });
+            check(!world.player().travelling(), "which, having no destination, takes them nowhere");
+        }
+        {
+            // Sideways: walk into the mouth of a pipe in a wall.
+            WarpWorld world;
+            world.place(300, 160);
+            bool in = false;
+            for (int i = 0; i < 60 && !in; ++i)
+            {
+                world.tick({ RIGHT });
+                in = world.player().travelling();
+            }
+            check(in && world.player().x >= 314.0f && world.player().x <= 317.0f, "walking into a sideways pipe goes in (x %g)", world.player().x);
+            const bool out = world.arrive({ RIGHT });
+            check(out && world.player().x == 428.0f && world.player().y == 160.0f && world.player().facingDirection == -1,
+                "and comes out of the other one's mouth, facing away from it (x %g y %g)", world.player().x, world.player().y);
+        }
+        {
+            // Up into a hanging pipe, to an area's start.
+            WarpWorld world;
+            world.place(276, 114);
+            world.tick({ UP });
+            check(world.player().travelling(), "head at the mouth of a hanging pipe, Up goes in");
+            for (int i = 0; i < 40 && world.swaps == 0; ++i)
+                world.tick({ UP });
+            const bool out = world.arrive();
+            check(world.swaps == 1 && out && world.level->name() == "bonus" && world.player().x == 60.0f && world.player().y == 100.0f,
+                "a destination with no entrance is that area's start (x %g y %g)", world.player().x, world.player().y);
+        }
+        {
+            // The destination won't load: the player comes back out where they went in.
+            WarpWorld world;
+            world.place(112, 160);
+            world.ticks(2);
+            world.failLoads = true;
+            world.ticks(40, { DOWN });
+            const bool out = world.arrive();
+            check(out && world.swaps == 0 && world.level->name() == "main" && world.player().x == 112.0f && world.player().y == 160.0f &&
+                    world.level->fade == 0.0f,
+                "a trip that can't finish puts the player back on the pipe (x %g y %g)", world.player().x, world.player().y);
+        }
+        {
+            // In a pipe, only the part of the player outside the mouth is drawn.
+            WarpWorld world;
+            world.place(112, 160);
+            world.ticks(2);
+            sf::RenderTexture target({ GAME_WIDTH, GAME_HEIGHT });
+            auto drawn = [&](int& below) {
+                target.clear(sf::Color::Transparent);
+                target.setView(world.level->getCameraView(1.0f));
+                world.player().draw(target, 1.0f);
+                // (The player stands a pixel into the ground, so the mouth is at 161.)
+                const int mouth = target.mapCoordsToPixel({ 0.0f, 161.0f }).y;
+                target.display();
+                const sf::Image image = target.getTexture().copyToImage();
+                int pixels = 0;
+                below = 0;
+                for (unsigned y = 0; y < image.getSize().y; ++y)
+                    for (unsigned x = 0; x < image.getSize().x; ++x)
+                        if (image.getPixel({ x, y }).a > 0)
+                        {
+                            ++pixels;
+                            below += static_cast<int>(y) >= mouth;
+                        }
+                return pixels;
+            };
+            int below = 0;
+            const int whole = drawn(below);
+            check(whole > 100 && below == 0, "on the pipe the whole player shows (%d px)", whole);
+            world.ticks(11, { DOWN });
+            const int part = drawn(below);
+            check(part > 0 && part < whole && below == 0, "10 px in, less of them shows and nothing below the mouth (%d px, %d below)", part, below);
+            world.ticks(18, { DOWN });
+            const int none = drawn(below);
+            check(none == 0, "nearly all the way in, nothing shows (%d px)", none);
+        }
+        {
+            // Bad destinations stop the level loading.
+            auto refusal = [](const nlohmann::json& data, const std::filesystem::path& file = {}) {
+                Game game;
+                try
+                {
+                    if (file.empty())
+                        Level level(data, &game);
+                    else
+                    {
+                        std::ofstream(file) << data.dump();
+                        Level level(file, &game);
+                    }
+                }
+                catch (const std::exception& error)
+                {
+                    return std::string(error.what());
+                }
+                return std::string();
+            };
+            auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+
+            nlohmann::json data = WarpWorld::area("main");
+            check(refusal(data).empty(), "the test area loads");
+            auto& objects = data["layers"][1]["objects"];
+            objects[2]["to"] = ":nowhere";
+            std::string message = refusal(data);
+            check(has(message, "nowhere") && has(message, "door 'd1'") && has(message, "200"), "a door to an entrance that isn't there is refused (\"%s\")", message.c_str());
+            objects[2]["to"] = ":d2";
+            objects[3]["name"] = "a";
+            message = refusal(data);
+            check(has(message, "same name"), "two entrances with one name are refused (\"%s\")", message.c_str());
+            objects[3]["name"] = "d2";
+            objects[4]["direction"] = "sideways";
+            message = refusal(data);
+            check(has(message, "sideways"), "a pipe with a made-up direction is refused (\"%s\")", message.c_str());
+            objects[4]["direction"] = "right";
+
+            // From files, the other area is checked too.
+            const std::filesystem::path folder = std::filesystem::temp_directory_path() / "smw_warp_test";
+            std::filesystem::remove_all(folder);
+            std::filesystem::create_directories(folder);
+            std::ofstream(folder / "bonus.json") << WarpWorld::area("bonus").dump();
+            check(refusal(data, folder / "main.json").empty(), "areas saved as files load");
+            objects[1]["to"] = "bonus:zzz";
+            message = refusal(data, folder / "main.json");
+            check(has(message, "bonus.json") && has(message, "zzz"), "a pipe to a missing entrance in another file is refused (\"%s\")", message.c_str());
+            objects[1]["to"] = "cellar:b";
+            message = refusal(data, folder / "main.json");
+            check(has(message, "cellar.json"), "so is a pipe to an area with no file (\"%s\")", message.c_str());
+
+            // And the game finds the other file by itself.
+            objects[1]["to"] = "bonus:b";
+            std::ofstream(folder / "main.json") << data.dump();
+            Game game;
+            auto level = std::make_unique<Level>(folder / "main.json", &game);
+            game.pendingWarp = "bonus:b";
+            const bool swapped = Level::followWarp(level);
+            check(swapped && level->name() == "bonus" && level->path == folder / "bonus.json" && level->player->travelling(),
+                "following a warp loads the area's file from the same folder");
+            std::filesystem::remove_all(folder);
+        }
+    }
+
     void testImageLayers()
     {
         Game game;
@@ -2073,6 +2381,7 @@ std::vector<test::TestCase> test::levelTests()
         { "koopa_shells", testKoopaShells },
         { "blue_block", testBlueBlock },
         { "object_fields", testObjectFields },
+        { "pipes_and_doors", testWarps },
         { "image_layers", testImageLayers },
         { "music_and_time", testMusicAndTime },
     };

@@ -100,34 +100,71 @@ void Room::carryOverFrom(const Room& previous)
     followingDown = previous.followingDown;
 }
 
+void Room::continueFrom(const Room& previous)
+{
+    timeLimit = previous.timeLimit;
+    levelTime = previous.levelTime;
+    timerDecrementer = previous.timerDecrementer;
+    qblockAnimationFrame = previous.qblockAnimationFrame;
+}
+
+void Room::snapCamera()
+{
+    if (!player)
+        return;
+    // Where the camera sits once it has followed the player down to a floor.
+    internalCamY = player->y - 32.0f;
+    destinationY = internalCamY;
+    followingDown = false;
+    camSwinging = false;
+    prevCamLead = camLead;
+    camX = MathHelper::clamp(std::floor(player->x) - camLead - std::floor(GAME_WIDTH / 2.0f), 0, width - GAME_WIDTH);
+    camY = std::floor(MathHelper::clamp(internalCamY - std::floor(GAME_HEIGHT / 2.0f), 0, height - GAME_HEIGHT));
+    prevCamX = camX;
+    prevCamY = camY;
+}
+
 void Room::step()
 {
     prevCamX = camX;
     prevCamY = camY;
-    qblockAnimationFrame += 0.125f;
-    if (qblockAnimationFrame >= 4.0f)
-        qblockAnimationFrame -= 4.0f;
-
-    if (timeLimit > 0 && --timerDecrementer == 0)
+    // While the player is on their way through a pipe or door, everything
+    // else waits: the clock, the enemies, the blocks.
+    const bool waiting = player && player->travelling();
+    if (!waiting)
     {
-        timerDecrementer = 45;
-        if (levelTime > 0)
-            levelTime--;
+        qblockAnimationFrame += 0.125f;
+        if (qblockAnimationFrame >= 4.0f)
+            qblockAnimationFrame -= 4.0f;
+
+        if (timeLimit > 0 && --timerDecrementer == 0)
+        {
+            timerDecrementer = 45;
+            if (levelTime > 0)
+                levelTime--;
+        }
+        updateSpawns();
     }
-    updateSpawns();
     for (auto& o : objects)
     {
         o->xPrevious = o->x;
         o->yPrevious = o->y;
     }
     stepping = true;
-    for (auto& o : objects)
+    if (waiting)
     {
-        o->step();   
+        player->step();
     }
-    for (auto& o : objects)
+    else
     {
-        o->postStep();
+        for (auto& o : objects)
+        {
+            o->step();
+        }
+        for (auto& o : objects)
+        {
+            o->postStep();
+        }
     }
     stepping = false;
     for (auto& o : queuedAdd)
@@ -309,6 +346,13 @@ void Room::draw(sf::RenderTarget &target, float interp)
 
     sf::View hudView(sf::FloatRect{ { 0, 0 }, { (float)GAME_WIDTH, (float)GAME_HEIGHT } });
     target.setView(hudView);
+
+    if (fade > 0.0f)
+    {
+        sf::RectangleShape dark({ GAME_WIDTH, GAME_HEIGHT });
+        dark.setFillColor(sf::Color(0, 0, 0, static_cast<std::uint8_t>(MathHelper::clamp(fade, 0.0f, 1.0f) * 255.0f)));
+        target.draw(dark);
+    }
 
     // sf::Sprite hudtemp(Textures::get("sprites/hudtemp.png"));
     // hudtemp.setColor({ 255, 255, 255, 100 });

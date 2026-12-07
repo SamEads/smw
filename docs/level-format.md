@@ -134,6 +134,28 @@ In the game's code, `Project::get().field("koopa", "color")` gives the field, an
 - Objects: x and y are in pixels. An unknown `type` is skipped with a warning. `player_start` places the player; without one the player starts at (48, 48). The player always draws at depth 0, whichever layer holds `player_start`.
 - `shapes`: extra collision for anything the tiles can't express. Points are in level pixels.
 
+### Pipes and doors
+
+A level file is one **area**. A level with a bonus room or an underground section is several files, joined by `pipe` and `door` objects:
+
+```json
+{ "type": "pipe", "x": 160, "y": 160, "name": "a", "to": "pipes_bonus:b" }
+```
+
+- `name`: what other pipes and doors call this one. Names are unique within a file.
+- `to`: where it leads. `"pipes_bonus:b"` is the entrance named `b` in `levels/pipes_bonus.json`; `":b"` is the entrance named `b` in this file; `"pipes_bonus"` alone is that area's `player_start`. Without `to`, it's only a way in.
+- `direction` (pipes): the way the player travels into it. `down` (the default) is an upright pipe entered from its top by holding Down; `up` is a hanging pipe entered from below with Up; `left` and `right` are pipes in a wall, entered by walking into the mouth. A door is entered with Up.
+
+For a two-way pipe, each end names the other.
+
+A pipe's x, y is the top-left of the 32 x 32 end of the pipe that has the mouth; a door's is the top-left of its 16 x 32. Neither is drawn: the pipe or door itself is tiles, and the pipe's tiles should be solid.
+
+The player comes out of the destination the opposite way: up out of a `down` pipe, down out of an `up` pipe. While they're on the way, the rest of the room waits. They can't go in while carrying something.
+
+When the player arrives in another area, that area's `theme`, `music` and `background` apply, but the clock carries on from where it was: its `time` only counts when the level is started there (as the editor's Play does).
+
+The game refuses a level in which a `to` names an area with no file, or an entrance that isn't there. `assets/levels/pipes.json` and `pipes_bonus.json` are a small working example.
+
 ### Depth
 
 `depth` works as in GameMaker: higher numbers are drawn further back. The player has depth 0, so a layer at depth 10 is behind the player and a layer at -10 is in front. Objects default to 0. Use any numbers; only their order matters.

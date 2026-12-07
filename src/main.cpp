@@ -171,6 +171,13 @@ int main(int argc, char** argv)
 		{
 			Keys::update(window.hasFocus());
 			level->step();
+			// Through a pipe or door into another area: from here on that's
+			// the level that plays, and reloads when its file is saved.
+			if (Level::followWarp(level))
+			{
+				levelPath = level->path;
+				watcher.watch(levelPath);
+			}
 			game.music.update(level->music, level->hurried());
 		}
 

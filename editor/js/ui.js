@@ -433,6 +433,18 @@ export class UI {
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const zone = this.editor.project.objectZone(type);
+    if (zone) {
+      // A zone has no picture: show its shape.
+      const scale = Math.min((canvas.width - 4) / zone.w, (canvas.height - 4) / zone.h);
+      const w = zone.w * scale;
+      const zh = zone.h * scale;
+      ctx.fillStyle = "rgba(60, 200, 230, 0.35)";
+      ctx.strokeStyle = "rgba(20, 110, 140, 0.95)";
+      ctx.fillRect((canvas.width - w) / 2, (canvas.height - zh) / 2, w, zh);
+      ctx.strokeRect((canvas.width - w) / 2 + 0.5, (canvas.height - zh) / 2 + 0.5, w - 1, zh - 1);
+      return;
+    }
     if (!sprite || !ready(sprite.img)) {
       ctx.fillStyle = "#f0f";
       ctx.fillRect(8, 8, 16, 16);
