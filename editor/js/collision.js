@@ -148,11 +148,13 @@ export function buildTileCollision(layer, project) {
         if (segment) place(segment);
       } else if (behavior.kind === "surface") {
         const [x0, y0, x1, y1] = behavior.line;
-        if (!behavior.solid) {
+        if (!behavior.solid && !behavior.ceiling) {
           const segment = orientedFloor([x0, y0], [x1, y1], value, size);
           if (segment) place(segment);
         } else {
-          const polygon = belowLine([x0, y0], [x1, y1], size);
+          // Above the line is below it with the tile turned over.
+          const turned = (p) => (behavior.ceiling ? [p[0], size - p[1]] : p);
+          const polygon = belowLine(turned([x0, y0]), turned([x1, y1]), size).map(turned);
           if (polygon.length >= 3)
             out.push({
               kind: "polygon",

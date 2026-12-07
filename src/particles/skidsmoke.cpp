@@ -6,6 +6,8 @@ SkidSmoke::SkidSmoke(Room* room) : GameObject(room)
 {
     sprite.load("sprites/smoke_small");
     sprite.setOrigin(4, 4);
+    // In front of whoever kicked it up (the player draws last at its own depth).
+    depth = -6;
 }
 
 void SkidSmoke::step()

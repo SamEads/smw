@@ -239,7 +239,7 @@ int buildTileCollision(Room& room, const TilemapLayer& layer, const TilesetInfo&
             }
 
             case TileBehavior::Kind::Surface:
-                if (!behavior.solid)
+                if (!behavior.solid && !behavior.ceiling)
                 {
                     Segment segment;
                     if (orientedFloor(behavior.from, behavior.to, value, size, segment))
@@ -247,9 +247,16 @@ int buildTileCollision(Room& room, const TilemapLayer& layer, const TilesetInfo&
                 }
                 else
                 {
-                    std::vector<sf::Vector2f> polygon = belowLine(behavior.from, behavior.to, size);
+                    // Above the line is below it with the tile turned over.
+                    const auto turned = [&](sf::Vector2f point)
+                    {
+                        return behavior.ceiling ? sf::Vector2f(point.x, size - point.y) : point;
+                    };
+                    std::vector<sf::Vector2f> polygon = belowLine(turned(behavior.from), turned(behavior.to), size);
                     if (polygon.size() < 3)
                         break;
+                    for (auto& point : polygon)
+                        point = turned(point);
                     Solid* piece = room.create<Solid>(&room);
                     piece->shape = CollisionShape::Polygon;
                     for (const auto& point : polygon)

@@ -449,8 +449,16 @@ namespace
     // row with the body level with the blocks must stop horizontal movement.
     void testBlockOuterFaceIsWall()
     {
-        constexpr float ROW_LEFT = 256.0f, ROW_TOP = 320.0f;
         World world;
+        // The left end of the level's block row, wherever it is now.
+        const QBlock* first = nullptr;
+        for (const QBlock* block : world.staticBlocks)
+            if (!first || block->x < first->x)
+                first = block;
+        check(first != nullptr, "the level has no block row");
+        if (!first)
+            return;
+        const float ROW_LEFT = first->x, ROW_TOP = first->y;
         float halfWidth = world.player->collider.size.x / 2.0f;
         // Body spans y 321..335, entirely beside the blocks; right edge 1px from the row.
         launchPlayer(world, ROW_LEFT - halfWidth - 1.0f, ROW_TOP + 15.0f, 2.0f, -0.375f);

@@ -1,24 +1,25 @@
 #include "enemy.h"
 
 #include <cmath>
+#include <utility>
 
+#include "deadenemy.h"
 #include "enums.h"
+#include "impact.h"
 #include "mathhelper.h"
 #include "player.h"
 #include "room.h"
 #include "sound.h"
+#include "spinsmoke.h"
 
 namespace
 {
-    constexpr float GRAVITY = 0.375f;
+    constexpr float GRAVITY = 0.1875f;
     constexpr float FALL_SPEED_CAP = 4.0f;
     constexpr int SQUASH_FRAMES = 30;
     constexpr int BOUNCE_IGNORE_FRAMES = 8;
     // How far off screen an enemy has to get to leave play.
     constexpr float DESPAWN_MARGIN = 64.0f;
-    // A stomp counts if the player's feet were at most this far below the
-    // enemy's top on the previous frame.
-    constexpr float STOMP_TOLERANCE = 8.0f;
 }
 
 Enemy::Enemy(Room* room, float x, float y) : PhysicsEntity(room)
@@ -62,13 +63,38 @@ void Enemy::step()
 void Enemy::walk()
 {
     hspd = direction * traits.walkSpeed;
-    vspd = std::min(vspd + GRAVITY, FALL_SPEED_CAP);
-    move();
+    fall();
 
     if (traits.turnAtWalls && isAtWall())
         direction = -direction;
     else if (traits.turnAtLedges && isOnFloor() && !groundAhead())
         direction = -direction;
+}
+
+void Enemy::fall()
+{
+    vspd = std::min(vspd + GRAVITY, FALL_SPEED_CAP);
+    move();
+}
+
+int Enemy::hopFrames(float speed)
+{
+    int frames = 0;
+    float rise = -speed;
+    float height = 0.0f;
+    do
+    {
+        rise = std::min(rise + GRAVITY, FALL_SPEED_CAP);
+        height -= rise;
+        ++frames;
+    } while (height > 0.0f && frames < 600);
+    return frames;
+}
+
+bool Enemy::touching(const Player& player) const
+{
+    sf::FloatRect me, them;
+    return getWorldBounds(me) && player.getWorldBounds(them) && me.findIntersection(them);
 }
 
 // Whether there's something to stand on just past the enemy's leading foot.
@@ -84,16 +110,18 @@ bool Enemy::groundAhead() const
 
 void Enemy::touchPlayer(Player& player)
 {
-    sf::FloatRect me, them;
-    if (!getWorldBounds(me) || !player.getWorldBounds(them) || !me.findIntersection(them))
+    if (!touching(player))
         return;
 
-    // From above: falling (relative to us) with the feet near our top last
-    // frame. A second enemy touched in the same frame as a stomp is stomped too.
-    const float myTopBefore = yPrevious + collider.position.y;
-    const bool fromAbove = player.jumpedOnEnemyThisFrame ||
-        (player.vspd > vspd && player.yPrevious <= myTopBefore + STOMP_TOLERANCE);
-    if (!fromAbove)
+    if (traits.slideKills && player.sliding)
+    {
+        player.slideKill(*this);
+        Impact::on(room, *this);
+        knockOut(player.x > x ? -1 : 1);
+        return;
+    }
+
+    if (!player.isStomping(*this))
     {
         if (traits.hurtsOnTouch)
             player.hurt();
@@ -101,17 +129,22 @@ void Enemy::touchPlayer(Player& player)
     }
 
     const bool spin = player.spinJumping;
-    switch (spin ? traits.spinStomp : traits.stomp)
+    switch ((spin) ? traits.spinStomp : traits.stomp)
     {
     case StompReaction::Defeat:
         player.bounceOffEnemy(spin);
+        player.stompReward(*this, spin ? Combo::Sounds::None : Combo::Sounds::FromFirst);
         if (spin)
             onSpinKilled();
         else
+        {
+            Impact::underfoot(room, player);
             onStomped();
+        }
         break;
     case StompReaction::Bounce:
         player.bounceOffEnemy(spin);
+        Impact::underfoot(room, player);
         Sound::play("sounds/spin-recoil.wav");
         ignorePlayerFrames = BOUNCE_IGNORE_FRAMES;
         break;
@@ -132,7 +165,17 @@ void Enemy::onStomped()
 void Enemy::onSpinKilled()
 {
     Sound::play("sounds/spin-stomp.wav");
-    // TODO: a smoke puff here once it's animated.
+    SpinSmoke::burst(room, x, y - sprite.height / 2.0f);
+    remove();
+}
+
+void Enemy::knockOut(int knockDirection)
+{
+    if (!alive())
+        return;
+    sprite.frame = 0.0f;
+    DeadEnemy* dead = room->create<DeadEnemy>(room, std::move(sprite), x, y, knockDirection);
+    dead->depth = depth;
     remove();
 }
 

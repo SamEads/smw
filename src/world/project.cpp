@@ -48,6 +48,7 @@ namespace
         behavior.from = { line[0].get<float>(), line[1].get<float>() };
         behavior.to = { line[2].get<float>(), line[3].get<float>() };
         behavior.solid = data.value("solid", false);
+        behavior.ceiling = data.value("ceiling", false);
         if (behavior.from.x == behavior.to.x)
             throw std::runtime_error(where + ": a surface can't be vertical");
         return behavior;

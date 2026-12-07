@@ -530,9 +530,10 @@ export class UI {
         ctx.beginPath();
         ctx.moveTo(x + x0 * z, y + y0 * z);
         ctx.lineTo(x + x1 * z, y + y1 * z);
-        if (b.solid) {
-          ctx.lineTo(x + Math.max(x0, x1) * z, y + s);
-          ctx.lineTo(x + Math.min(x0, x1) * z, y + s);
+        if (b.solid || b.ceiling) {
+          const edge = b.ceiling ? y : y + s;
+          ctx.lineTo(x + Math.max(x0, x1) * z, edge);
+          ctx.lineTo(x + Math.min(x0, x1) * z, edge);
           ctx.closePath();
           ctx.fillStyle = "rgba(255,150,40,0.5)";
           ctx.fill();
@@ -569,7 +570,7 @@ export class UI {
       const tileset = this.paletteTileset();
       const index = at.r * tileset.size[0] + at.c;
       const b = this.editor.project.behavior(this.paletteLayer().tileset, index);
-      canvas.title = `#${index}${b.kind !== "none" ? ` · ${b.kind}${b.kind === "surface" ? ` [${b.line}]${b.solid ? " solid" : ""}` : ""}` : ""}`;
+      canvas.title = `#${index}${b.kind !== "none" ? ` · ${b.kind}${b.kind === "surface" ? ` [${b.line}]${b.ceiling ? " ceiling" : b.solid ? " solid" : ""}` : ""}` : ""}`;
       if (!this.paletteDrag) return;
       const a = this.paletteDrag;
       this.paletteSelection = { c: Math.min(a.c, at.c), r: Math.min(a.r, at.r), w: Math.abs(a.c - at.c) + 1, h: Math.abs(a.r - at.r) + 1 };
@@ -643,8 +644,11 @@ export class UI {
       ["semisolid", "Semisolid"],
       ["slope", "Slope (one-way)"],
       ["solidSlope", "Solid slope"],
+      ["ceilingSlope", "Ceiling slope"],
     ];
-    const current = first.kind === "surface" ? (first.solid ? "solidSlope" : "slope") : first.kind;
+    const slopeKind = (b) => (b.ceiling ? "ceilingSlope" : b.solid ? "solidSlope" : "slope");
+    const surface = (line, kind) => ({ kind: "surface", line, solid: kind === "solidSlope", ceiling: kind === "ceilingSlope" });
+    const current = first.kind === "surface" ? slopeKind(first) : first.kind;
     const line = first.kind === "surface" ? first.line : [0, 16, 16, 0];
     box.append(
       h(
@@ -656,7 +660,7 @@ export class UI {
             {
               class: !mixed && current === kind ? "active" : "",
               onclick: () => {
-                if (kind === "slope" || kind === "solidSlope") apply({ kind: "surface", line, solid: kind === "solidSlope" });
+                if (kind === "slope" || kind === "solidSlope" || kind === "ceilingSlope") apply(surface(line, kind));
                 else apply({ kind });
               },
             },
@@ -684,12 +688,13 @@ export class UI {
       for (let k = 1; k < size; ++k) ctx.moveTo(k * zoom + 0.5, 0), ctx.lineTo(k * zoom + 0.5, canvas.height), ctx.moveTo(0, k * zoom + 0.5), ctx.lineTo(canvas.width, k * zoom + 0.5);
       ctx.stroke();
       const [x0, y0, x1, y1] = l;
-      if (first.solid) {
+      if (first.solid || first.ceiling) {
+        const edge = first.ceiling ? 0 : canvas.height;
         ctx.beginPath();
         ctx.moveTo(x0 * zoom, y0 * zoom);
         ctx.lineTo(x1 * zoom, y1 * zoom);
-        ctx.lineTo(Math.max(x0, x1) * zoom, canvas.height);
-        ctx.lineTo(Math.min(x0, x1) * zoom, canvas.height);
+        ctx.lineTo(Math.max(x0, x1) * zoom, edge);
+        ctx.lineTo(Math.min(x0, x1) * zoom, edge);
         ctx.closePath();
         ctx.fillStyle = "rgba(255,150,40,0.45)";
         ctx.fill();
@@ -733,7 +738,7 @@ export class UI {
         draw(line);
         return;
       }
-      apply({ kind: "surface", line: draft, solid: first.solid });
+      apply(surface(draft, current));
     });
     box.append(
       canvas,
@@ -741,7 +746,7 @@ export class UI {
       h(
         "div",
         { class: "row wrap" },
-        ...SLOPE_PRESETS.map((preset) => h("button", { onclick: () => apply({ kind: "surface", line: preset.line, solid: first.solid }) }, preset.label)),
+        ...SLOPE_PRESETS.map((preset) => h("button", { onclick: () => apply(surface(preset.line, current)) }, preset.label)),
       ),
     );
   }

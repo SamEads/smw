@@ -1,10 +1,13 @@
 #pragma once
 
+#include "combo.h"
 #include "physicsentity.h"
 #include "sprite.h"
 #include "slopes.h"
 #include "game.h"
 #include "playercharacter.h"
+
+class Holdable;
 
 class Player : public PhysicsEntity
 {
@@ -29,6 +32,14 @@ private:
     void handleSkidSmoke();
     void handleFloorAnimations();
     void handleAirAnimations();
+
+private:
+    // Carrying things (see Holdable).
+    void handleHoldTurning();
+    void kickHoldables();
+    void pickUp();
+    void carryHeld();
+    void releaseHeld();
 
 private:
     bool isSlipperyLevel();
@@ -117,6 +128,12 @@ public:
     // number of enemies the player has jumped on without touching the ground
     int consecutiveBounces = 0;
 
+    // number of those that scored (knocked something out or stopped it)
+    int stompChain = 0;
+
+    // number of enemies knocked out in the slide the player is in
+    int slideChain = 0;
+
     // whether the player should keep their jump state (including whether theyre spin jumping)
     // for one more frame even after hitting the ground
     // this is needed at least in the most straightforward way, to make block interaction work
@@ -136,20 +153,54 @@ public:
     int altScuttleTimer = 0;
     float leaveGroundSpeed = 0.0f;
 
+    // what the player is carrying, if anything. picked up by touching it with
+    // the run button held, let go by releasing the button
+    Holdable* held = nullptr;
+
+    // showing the kick pose (after kicking or throwing something)
+    bool kicking = false;
+
+    // bending down for something just picked up
+    bool pickingUp = false;
+
+    // frames until the kick and pick-up poses end (they share it)
+    int poseTimer = 0;
+
+    // frames left of turning around with something in hand: the player faces
+    // the screen and the item swings across the front, from holdSide (-1 or 1)
+    // to the other side. while skidding it stays in the middle (holdSide 0)
+    int holdTurnTimer = 0;
+    int holdSide = 0;
+
 	Sprite sprite;
 
 public:
     void step() override;
+    // After everything has moved: picks up, carries and lets go of the held item.
+    void postStep() override;
     void draw(sf::RenderTarget& target, float interp) override;
     ObjectCategory getCategory() const override { return ObjectCategory::PLAYER; }
 
 public:
     bool isPMeterFull();
-    // Landed on an enemy: bounce up (higher with jump held) and count the combo.
+    // Landed on an enemy: bounce up (higher with jump held).
     void bounceOffEnemy(bool spin);
+    // ...and that knocked it out or stopped it: one more in the row of stomps
+    // since last on the ground.
+    void stompReward(const GameObject& victim, Combo::Sounds sounds);
+    // Slid into an enemy and knocked it out: one more in this slide's row.
+    void slideKill(const GameObject& victim);
     // Touched something harmful. Ignored while still flashing from the last hit.
     void hurt();
     bool invincible() const { return flashCounter > 0.0f; }
+    // Whether touching `target` now counts as landing on it from above.
+    bool isStomping(const PhysicsEntity& target) const;
+    // How fast something thrown now goes: faster the faster the player is moving.
+    float throwSpeed() const;
+    // `item` is leaving play: stop carrying it, if it's the one in hand.
+    void stopHolding(const Holdable* item);
+    // Kicked something: strike the kick pose for a moment.
+    void showKick();
 
 protected:
     void onCeilingHit() override;

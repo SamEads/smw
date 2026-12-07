@@ -130,6 +130,11 @@ void Sprite::play(const std::string& anim)
     height = static_cast<float>(current->frameHeight);
 }
 
+bool Sprite::has(const std::string& anim) const
+{
+    return definition && definition->animations.count(anim) > 0;
+}
+
 void Sprite::setOrigin(float x, float y)
 {
     origin.x = x;

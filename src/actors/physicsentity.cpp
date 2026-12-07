@@ -67,9 +67,72 @@ namespace
         return pointInPolygon(solid.points, { mid.x, mid.y - 0.5f });
     }
 
-    bool solidVerticalEdge(const sf::Vector2f& first, const sf::Vector2f& second, float top, float bottom)
+    // Slopes are followed by the middle of the collider. So when its leading
+    // side gets to where a slope ends, its feet (or head) are still where the
+    // slope was `reach` back from there: half its width, plus this tick's
+    // step, which hasn't been followed up or down yet. This is how far short
+    // of the slope's end that leaves them, for a slope of this steepness.
+    float slopeSlack(float steepness, float reach)
     {
-        return bottom > std::min(first.y, second.y) && top < std::max(first.y, second.y);
+        return steepness > 0.0f ? reach * steepness + 1.0f : 0.0f;
+    }
+
+    // How steep polygon edge `index` is (rise over run); 0 if it's flat or upright.
+    float steepnessOf(const Solid& solid, size_t index)
+    {
+        const auto& a = solid.points[index % solid.points.size()];
+        const auto& b = solid.points[(index + 1) % solid.points.size()];
+        const float dx = std::abs(b.x - a.x);
+        const float dy = std::abs(b.y - a.y);
+        return dx < COLLISION_EPSILON || dy < COLLISION_EPSILON ? 0.0f : dy / dx;
+    }
+
+    // Whether the vertical edge `index` of a polygon is a wall for something
+    // spanning top..bottom. The end of it that meets a slope isn't, or every
+    // slope would end in a wall.
+    bool solidVerticalEdge(const Solid& solid, size_t index, float top, float bottom, float reach)
+    {
+        const size_t count = solid.points.size();
+        const auto& first = solid.points[index];
+        const auto& second = solid.points[(index + 1) % count];
+        const float atFirst = slopeSlack(steepnessOf(solid, index + count - 1), reach);
+        const float atSecond = slopeSlack(steepnessOf(solid, index + 1), reach);
+        const bool firstOnTop = first.y < second.y;
+        const float edgeTop = std::min(first.y, second.y) + (firstOnTop ? atFirst : atSecond);
+        const float edgeBottom = std::max(first.y, second.y) - (firstOnTop ? atSecond : atFirst);
+        return bottom > edgeTop && top < edgeBottom;
+    }
+
+    // How steep the sloped underside that ends at this point is, or 0 if none
+    // does: the bottom corner of a block that carries a ceiling on from there.
+    float ceilingSlopeEndingAt(const Room& room, sf::Vector2f corner)
+    {
+        const auto at = [&](const sf::Vector2f& point)
+        {
+            return std::abs(point.x - corner.x) < COLLISION_EPSILON && std::abs(point.y - corner.y) < COLLISION_EPSILON;
+        };
+        for (const auto& o : room.objects)
+        {
+            const Solid* solid = dynamic_cast<const Solid*>(o.get());
+            if (!solid || !solid->collidable || solid->shape != CollisionShape::Polygon)
+                continue;
+            for (size_t index = 0; index < solid->points.size(); ++index)
+            {
+                const auto& first = solid->points[index];
+                const auto& second = solid->points[(index + 1) % solid->points.size()];
+                if ((at(first) || at(second)) && steepnessOf(*solid, index) > 0.0f && isCeilingEdge(*solid, index))
+                    return steepnessOf(*solid, index);
+            }
+        }
+        return 0.0f;
+    }
+
+    // Whether something whose head is at `top` is no further up past a
+    // block's bottom corner than coming in under the sloped ceiling that ends
+    // there leaves it.
+    bool headUnderCorner(const Room& room, sf::Vector2f corner, float top, float reach)
+    {
+        return top >= corner.y - slopeSlack(ceilingSlopeEndingAt(room, corner), reach);
     }
 
     bool isInternalFace(const Room& room, const Solid& self, float faceX, bool neighborOnLeft,
@@ -166,7 +229,7 @@ void PhysicsEntity::move()
                     // would otherwise act as an invisible wall at that point.
                     if (std::abs(second.x - first.x) >= COLLISION_EPSILON ||
                         std::abs(second.y - first.y) < COLLISION_EPSILON ||
-                        !solidVerticalEdge(first, second, top, bottom))
+                        !solidVerticalEdge(c, index, top, bottom, collider.size.x * 0.5f + std::abs(hspd)))
                         continue;
 
                     if (hspd > 0.0f && previousRight <= first.x && currentRight > first.x)
@@ -209,7 +272,8 @@ void PhysicsEntity::move()
 
             if (contactBottom > c.y && contactTop < c.y + c.height && !approachingTop &&
                 !isInternalFace(*room, c, c.x, true,
-                    std::max(contactTop, c.y), std::min(contactBottom, c.y + c.height)))
+                    std::max(contactTop, c.y), std::min(contactBottom, c.y + c.height)) &&
+                !headUnderCorner(*room, { c.x, c.y + c.height }, previousTop, collider.size.x * 0.5f + std::abs(hspd)))
             {
                 x = c.x - collider.position.x - collider.size.x;
                 hspd = 0.0f;
@@ -226,7 +290,9 @@ void PhysicsEntity::move()
 
             if (contactBottom > c.y && contactTop < c.y + c.height && !approachingTop &&
                 !isInternalFace(*room, c, c.x + c.width, false,
-                    std::max(contactTop, c.y), std::min(contactBottom, c.y + c.height)))
+                    std::max(contactTop, c.y), std::min(contactBottom, c.y + c.height)) &&
+                !headUnderCorner(*room, { c.x + c.width, c.y + c.height }, previousTop,
+                    collider.size.x * 0.5f + std::abs(hspd)))
             {
                 x = c.x + c.width - collider.position.x;
                 hspd = 0.0f;
@@ -265,9 +331,11 @@ void PhysicsEntity::move()
                 bool hasCurrentFloor = false;
                 bool hasPreviousFloor = false;
                 float currentCeiling = 0.0f;
+                // The same underside carried on to over where it was before:
+                // tiles each bring their own piece, so "before" is usually
+                // under the neighbouring one.
                 float previousCeiling = 0.0f;
                 bool hasCurrentCeiling = false;
-                bool hasPreviousCeiling = false;
 
                 for (size_t index = 0; index < edgeCount(c); ++index)
                 {
@@ -289,6 +357,8 @@ void PhysicsEntity::move()
                             std::abs(currentCeiling - previousTop)))
                         {
                             currentCeiling = candidate;
+                            previousCeiling = first.y +
+                                (second.y - first.y) * ((previousCenterX - first.x) / (second.x - first.x));
                             hasCurrentCeiling = true;
                         }
                     }
@@ -299,12 +369,6 @@ void PhysicsEntity::move()
                         {
                             previousFloor = candidate;
                             hasPreviousFloor = true;
-                        }
-                        if (ceilingEdge && (!hasPreviousCeiling ||
-                            std::abs(candidate - previousTop) < std::abs(previousCeiling - previousTop)))
-                        {
-                            previousCeiling = candidate;
-                            hasPreviousCeiling = true;
                         }
                     }
                 }
@@ -353,15 +417,32 @@ void PhysicsEntity::move()
                         }
                     }
                 }
-                else if (c.shape == CollisionShape::Polygon && vspd < 0.0f &&
-                    hasCurrentCeiling && hasPreviousCeiling &&
-                    previousTop >= previousCeiling
-                    && currentTop <= currentCeiling)
+                // Head above an underside it was under (or barely into) before:
+                // from jumping up into it, or from moving along under one that
+                // comes down.
+                else if (c.shape == CollisionShape::Polygon && hasCurrentCeiling &&
+                    currentTop < currentCeiling - COLLISION_EPSILON &&
+                    previousTop >= previousCeiling - ONE_WAY_TOLERANCE)
                 {
-                    y = currentCeiling - collider.position.y;
-                    vspd = 0.0f;
-                    onCeilingHit();
-                    c.onHit(HitSide::Below, this);
+                    if (this->previousFloor && vspd >= 0.0f)
+                    {
+                        // On the ground there's no room to be pushed down
+                        // into: where the ceiling comes down to head height
+                        // is as far as it goes.
+                        x = previousX;
+                        hspd = 0.0f;
+                        setAtWall();
+                    }
+                    else
+                    {
+                        y = currentCeiling - collider.position.y;
+                        if (vspd < 0.0f)
+                        {
+                            vspd = 0.0f;
+                            onCeilingHit();
+                            c.onHit(HitSide::Below, this);
+                        }
+                    }
                 }
             }
             continue;
@@ -398,7 +479,23 @@ void PhysicsEntity::move()
                     vspd = 0.0f;
                 continue;
             }
-            if (vspd > 0.0f)
+            const float top = y + collider.position.y;
+            const float reach = collider.size.x * 0.5f + std::abs(x - previousX);
+            if (top + collider.size.y > c.y + c.height &&
+                (headUnderCorner(*room, { c.x, c.y + c.height }, top, reach) ||
+                    headUnderCorner(*room, { c.x + c.width, c.y + c.height }, top, reach)))
+            {
+                // Only its head is in the underside (it came in under a sloped
+                // ceiling that ends at this block): down and out.
+                y += hit->size.y;
+                if (vspd < 0.0f)
+                {
+                    vspd = 0.0f;
+                    onCeilingHit();
+                    c.onHit(HitSide::Below, this);
+                }
+            }
+            else if (vspd > 0.0f)
             {
                 // falling
                 y -= hit->size.y;

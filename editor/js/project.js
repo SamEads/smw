@@ -87,12 +87,12 @@ export class Project {
     return themes[0];
   }
 
-  // Normalized behavior of a tile: { kind: none|solid|semisolid|surface, line?, solid? }
+  // Normalized behavior of a tile: { kind: none|solid|semisolid|surface, line?, solid?, ceiling? }
   behavior(tilesetName, index) {
     const raw = this.tileset(tilesetName)?.behaviors?.[String(index)];
     if (!raw || raw === "none") return { kind: "none" };
     if (raw === "solid" || raw === "semisolid") return { kind: raw };
-    if (raw.surface) return { kind: "surface", line: raw.surface.slice(), solid: !!raw.solid };
+    if (raw.surface) return { kind: "surface", line: raw.surface.slice(), solid: !!raw.solid && !raw.ceiling, ceiling: !!raw.ceiling };
     return { kind: "none" };
   }
 
@@ -104,7 +104,8 @@ export class Project {
     if (behavior.kind === "none") delete tileset.behaviors[key];
     else if (behavior.kind === "surface") {
       const value = { surface: behavior.line.slice() };
-      if (behavior.solid) value.solid = true;
+      if (behavior.ceiling) value.ceiling = true;
+      else if (behavior.solid) value.solid = true;
       tileset.behaviors[key] = value;
     } else tileset.behaviors[key] = behavior.kind;
     // Keep keys in numeric order so the file stays tidy.

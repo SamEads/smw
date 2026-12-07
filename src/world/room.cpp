@@ -271,9 +271,16 @@ void Room::draw(sf::RenderTarget &target, float interp)
     {
         sorted.push_back(o.get());
     }
-    std::sort(sorted.begin(), sorted.end(), [](auto& a, auto& b)
+    // Back to front. At the same depth things draw in the order they were
+    // made, except the player, who goes in front of everything else there
+    // (enemies, blocks); anything meant to cover the player sits at a lower
+    // depth, like a shell swung across the front.
+    const GameObject* front = player;
+    std::stable_sort(sorted.begin(), sorted.end(), [front](const GameObject* a, const GameObject* b)
     {
-        return a->depth > b->depth; 
+        if (a->depth != b->depth)
+            return a->depth > b->depth;
+        return a != front && b == front;
     });
     for (auto& obj : sorted)
     {

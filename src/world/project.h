@@ -16,7 +16,7 @@ struct TileBehavior
         None,      // decoration: no collision
         Solid,     // a full solid block
         Semisolid, // stand on the top edge, pass through from below and the sides
-        Surface    // a line through the tile (slopes); see `solid`
+        Surface    // a line through the tile (slopes); see `solid` and `ceiling`
     };
 
     Kind kind = Kind::None;
@@ -24,6 +24,8 @@ struct TileBehavior
     sf::Vector2f from, to;
     // Surface: false = one-way from above, like Semisolid; true = solid below the line.
     bool solid = false;
+    // Surface: solid above the line instead, for a slope drawn as an underside.
+    bool ceiling = false;
 };
 
 struct TilesetInfo

@@ -13,6 +13,8 @@ class GameObject
 public:
     GameObject() = default;
     GameObject(Room* room);
+    // Objects are owned and deleted as GameObjects.
+    virtual ~GameObject() = default;
 
 public:
     Room* room;

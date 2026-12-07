@@ -8,14 +8,17 @@
 #include <unordered_map>
 
 #include "backgroundlayer.h"
+#include "beachkoopa.h"
+#include "blueblock.h"
+#include "koopa.h"
 #include "player.h"
 #include "project.h"
 #include "qblock.h"
+#include "shell.h"
 #include "sineqblock.h"
 #include "tilecollision.h"
 #include "tilemaplayer.h"
 #include "tiles.h"
-#include "walker.h"
 
 namespace
 {
@@ -60,8 +63,15 @@ namespace
                 { return room.create<QBlock>(&room, x, y); } } },
             { "sineqblock", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
                 { return room.create<SineQBlock>(&room, x, y); } } },
-            { "walker", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<Walker>(&room, x, y); }, true } },
+            // (Placed by its top-left corner, like the other blocks.)
+            { "blue_block", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
+                { return room.create<BlueBlock>(&room, x + 8.0f, y + 16.0f); } } },
+            { "beach_koopa", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
+                { return room.create<BeachKoopa>(&room, x, y); }, true } },
+            { "koopa", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
+                { return room.create<Koopa>(&room, x, y); }, true } },
+            { "shell", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
+                { return room.create<Shell>(&room, x, y); }, true } },
         };
         return types;
     }

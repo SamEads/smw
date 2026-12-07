@@ -54,5 +54,8 @@ public:
 	// Switches animation; `frame` keeps counting. Unknown names are ignored.
 	void play(const std::string& anim);
 	void setOrigin(float x, float y);
+	sf::Vector2f getOrigin() const { return origin; }
+	// Whether play(anim) would find the animation.
+	bool has(const std::string& anim) const;
 	int getFrameCount();
 };

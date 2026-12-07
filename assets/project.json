@@ -99,6 +99,22 @@
         "139": {
           "surface": [0, 0, 16, 16]
         },
+        "166": {
+          "surface": [0, 1, 16, 4],
+          "ceiling": true
+        },
+        "167": {
+          "surface": [0, 4, 16, 8],
+          "ceiling": true
+        },
+        "168": {
+          "surface": [0, 8, 16, 12],
+          "ceiling": true
+        },
+        "169": {
+          "surface": [0, 12, 16, 16],
+          "ceiling": true
+        },
         "181": {
           "surface": [0, 16, 16, 0]
         },
@@ -147,20 +163,18 @@
         "203": {
           "surface": [0, 0, 16, 16]
         },
+        "204": {
+          "surface": [0, 16, 16, 8]
+        },
         "205": {
           "surface": [0, 8, 16, 0]
         },
         "210": {
           "surface": [0, 0, 16, 8]
         },
-        "212": "semisolid",
-        "213": "semisolid",
-        "214": "semisolid",
-        "215": "semisolid",
-        "216": "semisolid",
-        "217": "semisolid",
-        "218": "semisolid",
-        "219": "semisolid"
+        "211": {
+          "surface": [0, 8, 16, 16]
+        }
       }
     },
     "studded": {
@@ -216,8 +230,23 @@
       "origin": [0, 0],
       "size": [16, 16]
     },
-    "walker": {
-      "sprite": "sprites/walker/walk_strip2.png",
+    "blue_block": {
+      "sprite": "sprites/blue_block_strip4.png",
+      "origin": [0, 0],
+      "size": [16, 16]
+    },
+    "beach_koopa": {
+      "sprite": "sprites/beach_koopa/walk_strip2.png",
+      "origin": [8, 16],
+      "size": [16, 16]
+    },
+    "koopa": {
+      "sprite": "sprites/koopa/walk_strip2.png",
+      "origin": [8, 32],
+      "size": [16, 32]
+    },
+    "shell": {
+      "sprite": "sprites/shell_green/spin_strip4.png",
       "origin": [8, 16],
       "size": [16, 16]
     }
@@ -228,7 +257,7 @@
       "loop": [60.444444, 117.333333],
       "hurry": {
         "file": "music/overworld_hurry.ogg",
-        "loop": [46.495726, 90.256410]
+        "loop": [46.495726, 90.25641]
       }
     },
     "athletic": {
@@ -257,10 +286,10 @@
     },
     "ghost_house": {
       "file": "music/ghost_house.ogg",
-      "loop": [102.000000, 198.000000],
+      "loop": [102, 198],
       "hurry": {
         "file": "music/ghost_house_hurry.ogg",
-        "loop": [81.600000, 158.400000]
+        "loop": [81.6, 158.4]
       }
     },
     "boss": {
@@ -276,12 +305,12 @@
       "loop": [48.571429, 94.285714],
       "hurry": {
         "file": "music/final_boss_hurry.ogg",
-        "loop": [40.476190, 78.571429]
+        "loop": [40.47619, 78.571429]
       }
     },
     "title": {
       "file": "music/title.ogg",
-      "loop": [68.000000, 132.000000]
+      "loop": [68, 132]
     },
     "intro": {
       "file": "music/intro.ogg",

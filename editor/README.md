@@ -38,7 +38,7 @@ The grid's brighter lines mark screen edges: 256 × 224 px, which is 16 × 14 ti
 
 ## Tile behaviors
 
-Tick **Behaviors** above the palette, select tiles, and choose None, Solid, Semisolid, Slope (one-way) or Solid slope. For slopes, drag across the zoomed tile to draw the line, or use a preset. This edits `project.json`, so it applies to every level. The collision overlay (C) draws exactly what the game builds from the tiles. `js/collision.js` is a port of `src/world/tilecollision.cpp`; keep the two in step.
+Tick **Behaviors** above the palette, select tiles, and choose None, Solid, Semisolid, Slope (one-way), Solid slope (solid below the line) or Ceiling slope (solid above it, for tiles drawn as an underside). For slopes, drag across the zoomed tile to draw the line, or use a preset. This edits `project.json`, so it applies to every level. The collision overlay (C) draws exactly what the game builds from the tiles. `js/collision.js` is a port of `src/world/tilecollision.cpp`; keep the two in step.
 
 ## Files
 

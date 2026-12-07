@@ -57,6 +57,7 @@ Every theme of a tileset has the same layout, so tile 155 is the same shape in `
 | `"semisolid"` | stand on the top edge; pass through from below and the sides |
 | `{ "surface": [x0, y0, x1, y1] }` | a line through the tile (for slopes), in tile pixels. It is one-way from above, like semisolid. |
 | `{ "surface": [...], "solid": true }` | the same line, but everything below it is solid |
+| `{ "surface": [...], "ceiling": true }` | the same line, but everything above it is solid: for a slope drawn as an underside |
 | `"none"` | no collision (the same as not listing the tile) |
 
 A surface line can't be vertical. Behaviors describe the tile as drawn in the PNG; the tile's orientation in a level (see below) is applied on top.
@@ -135,7 +136,7 @@ The flags apply in this order: **rotate, then mirror, then flip**. Together they
 
 Example: tile 155 mirrored is `156 + 268435456 = 268435612`.
 
-Orientation applies to collision as well as looks. A mirrored rising slope falls. A flipped solid slope becomes a ceiling. A one-way line that ends up not facing up (a semisolid rotated onto its side or flipped upside down) can't be stood on, so it adds no collision.
+Orientation applies to collision as well as looks. A mirrored rising slope falls. A flipped solid slope becomes a ceiling, and a flipped ceiling becomes ground. A one-way line that ends up not facing up (a semisolid rotated onto its side or flipped upside down) can't be stood on, so it adds no collision.
 
 ### How tile collision is built
 

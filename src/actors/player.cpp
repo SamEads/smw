@@ -1,4 +1,8 @@
 #include "player.h"
+#include "combo.h"
+#include "holdable.h"
+#include "impact.h"
+#include "points.h"
 #include "room.h"
 #include "keys.h"
 #include "sound.h"
@@ -6,6 +10,7 @@
 #include "mathhelper.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 #define FIX (1.0f / 60.0f) *
@@ -43,6 +48,21 @@ constexpr float SLOPE_GRADUAL_LIMIT         = 20.0f * M_PI / 180.0f;
 constexpr float SLOPE_NORMAL_LIMIT          = 30.0f * M_PI / 180.0f;
 constexpr float SLOPE_STEEP_LIMIT           = 55.0f * M_PI / 180.0f;
 
+// carrying things (ported from SMWplus)
+constexpr float MIN_THROW_SPEED             = 2.6f;
+constexpr float TOSS_UP_SPEED               = 7.0f;
+constexpr float TOSS_UP_LIFT                = 2.0f;
+constexpr float HOLD_HEIGHT                 = 1.0f;  // how far above the feet it's carried
+constexpr float HOLD_TURN_DISTANCE          = 4.0f;  // how far to the side it is while turning around
+constexpr int HOLD_TURN_FRAMES              = 8;
+constexpr int HOLD_TURN_SWAP_FRAME          = 4;     // frames left when it passes to the other side
+constexpr int HOLD_SKID_FRAMES              = 10;
+constexpr int HELD_DEPTH_BEHIND             = 1;     // carried at the side, it's drawn behind the player...
+constexpr int HELD_DEPTH_IN_FRONT           = -1;    // ...and in front while turning around
+constexpr int KICK_POINTS                   = 200;   // kicking a shell away
+constexpr int KICK_POSE_FRAMES              = 9;
+constexpr int PICK_UP_POSE_FRAMES           = 10;
+
 Player::Player(Room *room, const Game& game) : PhysicsEntity(room)
 {
     setCharacter(game.playerCharacter);
@@ -58,6 +78,11 @@ void Player::step()
     jumpedOnEnemyThisFrame = false;
     if (flashCounter > 0.0f)
         flashCounter -= 1.0f;
+    if (poseTimer > 0 && --poseTimer == 0)
+    {
+        kicking = false;
+        pickingUp = false;
+    }
 
     if (Keys::pressed(sf::Keyboard::Scancode::LShift))
     {
@@ -66,6 +91,7 @@ void Player::step()
     }
 
     handleDirection();
+    handleHoldTurning();
 	handleSlopes();
 	handlePMeter();
 	handleWalking();
@@ -84,6 +110,7 @@ void Player::step()
 	//  # elif gameplay_state == GameplayState.DYING:
 	//  	# _handle_dying(delta)
 	
+    kickHoldables();
 	handleAnimation();
     handleSkidSmoke();
 	
@@ -103,8 +130,20 @@ void Player::step()
     walkingAgainstWall = (isAtWall() || wasAtWall) && direction != 0;
 }
 
+void Player::postStep()
+{
+    if (!held && runButtonHeld())
+        pickUp();
+    if (!held)
+        return;
+    carryHeld();
+    if (!runButtonHeld())
+        releaseHeld();
+}
+
 void Player::carryOverFrom(const Player& other)
 {
+    // (Whatever the other player was carrying stays behind in its room.)
     PhysicsEntity::carryOverFrom(other);
     direction = other.direction;
     facingDirection = other.facingDirection;
@@ -120,6 +159,8 @@ void Player::carryOverFrom(const Player& other)
     inAirFromDiagonalPipe = other.inAirFromDiagonalPipe;
     jumpedOnEnemyThisFrame = other.jumpedOnEnemyThisFrame;
     consecutiveBounces = other.consecutiveBounces;
+    stompChain = other.stompChain;
+    slideChain = other.slideChain;
     shouldKeepJumpState = other.shouldKeepJumpState;
     canJump = other.canJump;
     flashCounter = other.flashCounter;
@@ -157,15 +198,24 @@ void Player::bounceOffEnemy(bool spin)
     constexpr float SPIN_BOUNCE = -0.5f;
     constexpr float STOMP_BOUNCE = -3.0f;
     constexpr float STOMP_BOUNCE_HELD = -5.5f;
-    constexpr int KICK_SOUNDS = 8;
 
     const bool jumpHeld = Keys::held(sf::Keyboard::Scancode::X) || Keys::held(sf::Keyboard::Scancode::C);
     vspd = spin ? SPIN_BOUNCE : (jumpHeld ? STOMP_BOUNCE_HELD : STOMP_BOUNCE);
     jumping = true;
     jumpedOnEnemyThisFrame = true;
     ++consecutiveBounces;
-    if (!spin)
-        Sound::play("sounds/kick" + std::to_string(std::min(consecutiveBounces, KICK_SOUNDS)) + ".wav");
+}
+
+void Player::stompReward(const GameObject& victim, Combo::Sounds sounds)
+{
+    ++stompChain;
+    Combo::reward(room, victim, stompChain, sounds);
+}
+
+void Player::slideKill(const GameObject& victim)
+{
+    ++slideChain;
+    Combo::reward(room, victim, slideChain, Combo::Sounds::FromSecond);
 }
 
 void Player::hurt()
@@ -175,6 +225,38 @@ void Player::hurt()
         return;
     flashCounter = INVINCIBLE_FRAMES;
     Sound::play("sounds/pipe-power-down.wav");
+}
+
+bool Player::isStomping(const PhysicsEntity& target) const
+{
+    // A stomp counts if the feet were at most this far below the target's
+    // top on the previous frame.
+    constexpr float STOMP_TOLERANCE = 8.0f;
+
+    // From above: falling (relative to the target) with the feet near its top
+    // last frame. Something else touched in the same frame as a stomp is
+    // stomped too.
+    const float topBefore = target.yPrevious + target.collider.position.y;
+    return jumpedOnEnemyThisFrame || (vspd > target.vspd && yPrevious <= topBefore + STOMP_TOLERANCE);
+}
+
+float Player::throwSpeed() const
+{
+    // To the nearest half pixel, halves rounding to even.
+    const float speed = std::nearbyint((RUN_SPEED + std::fabs(hspd) / 2.0f) * 2.0f) / 2.0f;
+    return std::max(speed, MIN_THROW_SPEED);
+}
+
+void Player::stopHolding(const Holdable* item)
+{
+    if (held == item)
+        held = nullptr;
+}
+
+void Player::showKick()
+{
+    kicking = true;
+    poseTimer = KICK_POSE_FRAMES;
 }
 
 void Player::onCeilingHit()
@@ -199,11 +281,168 @@ void Player::handleDirection()
         if (Keys::held(sf::Keyboard::Scancode::Right))
             direction = 1;
     }
+    const int facedBefore = facingDirection;
     if (direction != 0 && !duckingOnFloor())
     {
         facingDirection = direction;
     }
+    // turning around with something in hand swings it across the front
+    if (held && facingDirection != facedBefore)
+    {
+        holdTurnTimer = HOLD_TURN_FRAMES;
+        holdSide = facedBefore;
+    }
     sprite.flipX = facingDirection < 0;
+}
+
+void Player::handleHoldTurning()
+{
+    // skidding, it's held out in front until the skid is over
+    if (isOnFloor() && isHoldingBackwards() && fabsf(hspd) > 0.1f)
+    {
+        holdTurnTimer = HOLD_SKID_FRAMES;
+        holdSide = 0;
+    }
+    if (holdTurnTimer > 0)
+    {
+        pickingUp = false;
+        if (--holdTurnTimer == HOLD_TURN_SWAP_FRAME)
+            holdSide = -holdSide;
+    }
+}
+
+// Walking into something kickable that's at rest kicks it away. With the run
+// button held it's picked up instead (see pickUp), unless the hands are full.
+void Player::kickHoldables()
+{
+    if (runButtonHeld() && !held)
+        return;
+
+    if (sliding)
+        return;
+
+    sf::FloatRect reach;
+    getWorldBounds(reach);
+    const float lead = 1.0f + fabsf(hspd);
+    reach.position.x -= lead;
+    reach.size.x += lead * 2.0f;
+    reach.size.y += 1.0f;
+    for (GameObject* object : room->queryObjects(reach, ObjectCategory::ITEM))
+    {
+        Holdable* item = dynamic_cast<Holdable*>(object);
+        if (!item || !item->canBeKicked())
+            continue;
+        item->kick(facingDirection);
+        if (item->traits.constantSpeed)
+        {
+            kicking = true;
+            Points::award(room, *this, KICK_POINTS);
+        }
+        poseTimer = KICK_POSE_FRAMES;
+        Sound::play("sounds/kick1.wav");
+        Impact::on(room, *item);
+    }
+}
+
+void Player::pickUp()
+{
+    sf::FloatRect reach;
+    getWorldBounds(reach);
+    reach.position.x -= 1.0f;
+    reach.size.x += 2.0f;
+    reach.size.y += 2.0f;
+    for (GameObject* object : room->queryObjects(reach, ObjectCategory::ITEM))
+    {
+        Holdable* item = dynamic_cast<Holdable*>(object);
+        if (!item || !item->canBeGrabbed())
+            continue;
+        if (item->traits.pressToGrab && !Keys::pressed(sf::Keyboard::Scancode::Z))
+            continue;
+        item->grab(*this);
+        held = item;
+        pickingUp = true;
+        poseTimer = PICK_UP_POSE_FRAMES;
+        return;
+    }
+}
+
+void Player::carryHeld()
+{
+    float side = static_cast<float>(facingDirection);
+    float distance = held->traits.holdDistance;
+    int depthOffset = HELD_DEPTH_BEHIND;
+    if (spinJumping)
+    {
+        // grabbed mid-spin, it changes sides as the player turns
+        side = static_cast<int>(sprite.frame) % 4 < 2 ? 1.0f : -1.0f;
+    }
+    else if (holdTurnTimer > 0)
+    {
+        side = static_cast<float>(holdSide);
+        distance = HOLD_TURN_DISTANCE;
+        depthOffset = HELD_DEPTH_IN_FRONT;
+    }
+    held->carry(x + side * distance, y - HOLD_HEIGHT, depth + depthOffset);
+}
+
+// The run button is up: what was in hand is thrown ahead, tossed up (up
+// held) or set down (down held).
+void Player::releaseHeld()
+{
+    Holdable& item = *held;
+    held = nullptr;
+
+    const bool up = Keys::held(sf::Keyboard::Scancode::Up);
+    const bool down = Keys::held(sf::Keyboard::Scancode::Down);
+    const bool steering = up || Keys::held(sf::Keyboard::Scancode::Left) || Keys::held(sf::Keyboard::Scancode::Right);
+
+    // It leaves from inside the player: flush with the edge of the player's
+    // box on the side it's carried at, which is never inside a wall.
+    const int outward = item.x > x ? 1 : item.x < x ? -1 : facingDirection;
+    const auto edge = [outward](const sf::FloatRect& box)
+    {
+        return outward > 0 ? box.position.x + box.size.x : box.position.x;
+    };
+    item.release(x + edge(collider) - edge(item.collider));
+
+    // anything but setting it down (or, in the air, dropping it) gets the kick
+    if (!down)
+    {
+        if (item.traits.isEnemy || item.traits.moveWhileStanding || steering)
+        {
+            kicking = true;
+            Sound::play("sounds/kick1.wav");
+            Impact::on(room, item);
+        }
+        poseTimer = KICK_POSE_FRAMES;
+    }
+
+    if (up)
+    {
+        item.vspd = -TOSS_UP_SPEED;
+        item.y -= TOSS_UP_LIFT;
+    }
+
+    const float ahead = static_cast<float>(facingDirection);
+    if (down)
+    {
+        // set down: it keeps the player's speed, or gets a nudge from a standstill
+        item.hspd = hspd != 0.0f ? hspd : ahead * item.traits.stillThrowSpeed;
+    }
+    else if (up)
+    {
+        item.hspd = hspd / 2.0f;
+    }
+    else if (!item.traits.moveWhileStanding && hspd == 0.0f)
+    {
+        item.hspd = ahead * item.traits.stillThrowSpeed;
+        kicking = true;
+    }
+    else
+    {
+        item.hspd = ahead * item.traits.thrownSpeed;
+        item.moving = true;
+    }
 }
 
 void Player::handleSlopes()
@@ -353,6 +592,7 @@ void Player::handleJumping()
     if (isOnFloor())
     {
 		consecutiveBounces = 0;
+		stompChain = 0;
 		inAirFromDiagonalPipe = false;
     }
 
@@ -383,7 +623,8 @@ void Player::handleJumping()
 		// running_jump_animation_timer.start()
     }
 	
-	if (Keys::pressed(sf::Keyboard::Scancode::C) && !ducking)
+    // with something in hand the spin button is a normal jump
+	if (Keys::pressed(sf::Keyboard::Scancode::C) && !ducking && !held)
     {
 		spinJumping = true;
         Sound::play("sounds/spin.wav");
@@ -423,7 +664,7 @@ void Player::handleSliding()
             doSlideAnimation = true;
         sliding = true;
     }
-    else if (isOnSlope() && direction == 0 &&
+    else if (isOnSlope() && direction == 0 && !held &&
         (Keys::held(sf::Keyboard::Scancode::Down) || sliding))
     {
         sliding = true;
@@ -432,6 +673,8 @@ void Player::handleSliding()
 
     if (sliding)
         ducking = false;
+    else
+        slideChain = 0;
 }
 
 void Player::handleFalling()
@@ -445,15 +688,34 @@ void Player::handleFalling()
 
 void Player::handleAnimation()
 {
+    if (kicking)
+    {
+        sprite.play("kick");
+        return;
+    }
 	if (ducking)
     {
-		sprite.play("crouch");
+		sprite.play(held ? "crouch_hold" : "crouch");
 		return;
     }
     if (sliding && doSlideAnimation)
     {
 		sprite.play("slide");
 		return;
+    }
+    if (held && !spinJumping)
+    {
+        if (pickingUp)
+        {
+            sprite.play("crouch_hold");
+            return;
+        }
+        // turning around: facing the screen, arms out
+        if (holdTurnTimer > 0)
+        {
+            sprite.play("skid_hold");
+            return;
+        }
     }
     if (isOnFloor() || altScuttleTimer > 0)
 		handleFloorAnimations();
@@ -479,22 +741,26 @@ void Player::handleFloorAnimations()
     if (hspd == 0 && direction == 0 && isOnFloor())
     {
 		if (lookingUp)
-			sprite.play("idle_up");
+			sprite.play(held ? "idle_up_hold" : "idle_up");
         else
         {
-			sprite.play("idle");
+			sprite.play(held ? "idle_hold" : "idle");
         }
 		return;
     }
 
-	if (isHoldingBackwards() && isOnFloor())
+	if (isHoldingBackwards() && isOnFloor() && !held)
     {
 		sprite.play("skid");
 		return;
     }
 	
     float legibleAngle = fabsf(slopeAngle) / M_PI * 180.0f;
-	if (!isPMeterFull() || (isWalkingUpSlope() && legibleAngle >= 40.0f))
+    if (held)
+    {
+        sprite.play("walk_hold");
+    }
+	else if (!isPMeterFull() || (isWalkingUpSlope() && legibleAngle >= 40.0f))
     {
 		sprite.play("walk");
     }
@@ -526,6 +792,25 @@ void Player::handleAirAnimations()
     {
         sprite.play("spin");
         sprite.frame += 0.5f;
+        return;
+    }
+    if (held)
+    {
+        // the first walking frame stands in where there's no jumping one
+        if (sprite.has("jump_hold"))
+            sprite.play("jump_hold");
+        else
+        {
+            sprite.play("walk_hold");
+            sprite.frame = 0.0f;
+        }
+        return;
+    }
+    // bouncing off an enemy doesn't start the jump pose again: still falling
+    if (consecutiveBounces > 0)
+    {
+        sprite.play("fall");
+        sprite.frame += 0.375f;
         return;
     }
     if (jumping)

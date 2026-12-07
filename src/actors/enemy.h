@@ -20,6 +20,7 @@ struct EnemyTraits
 {
     StompReaction stomp = StompReaction::Defeat;     // a normal jump landing on it
     StompReaction spinStomp = StompReaction::Defeat; // a spin jump landing on it
+    bool slideKills = true;
     bool hurtsOnTouch = true;                        // any other contact hurts the player
     bool turnAtWalls = true;
     bool turnAtLedges = false;                       // stays on its platform
@@ -44,30 +45,41 @@ public:
     int squashFrames = 0;
 
     bool alive() const { return squashFrames == 0 && !removed; }
-
-private:
-    // After a safe bounce, contact is ignored briefly while the player rises
-    // back out of the enemy.
-    int ignorePlayerFrames = 0;
-
-public:
+    // Hit by a shell: flipped over and knocked out of the level, `knockDirection`
+    // (-1 or 1) the way it goes.
+    virtual void knockOut(int knockDirection);
+    // Contact with the player does nothing for the next `frames` frames.
+    void ignorePlayer(int frames) { ignorePlayerFrames = frames; }
 
 protected:
     // Defaults: squash shows the "squash" animation for a moment; spin kill
-    // removes it at once (a smoke puff goes here once there's art for it).
+    // removes it at once in a puff of smoke.
     // An enemy that turns into another one (a koopa into a shell) creates the
     // replacement, calls room->handOff(this, replacement) so the spawn point
     // follows it, then remove()s itself.
     virtual void onStomped();
     virtual void onSpinKilled();
     virtual void animate();
+    // Its moving for the frame: by default, walking the way it faces.
+    virtual void walk();
+    // What touching the player does: by default what the traits say (beaten
+    // from above, hurts otherwise).
+    virtual void touchPlayer(Player& player);
+
+    // Gravity, then the move.
+    void fall();
+    // How many frames of fall() a hop takes to come back down to where it
+    // left the ground at `speed` px/frame.
+    static int hopFrames(float speed);
+    bool touching(const Player& player) const;
+    void remove();
 
     Sprite sprite;
     bool removed = false;
+    // Contact with the player is ignored for this many more frames (after a
+    // safe bounce, while the player rises back out of the enemy).
+    int ignorePlayerFrames = 0;
 
 private:
-    void walk();
-    void touchPlayer(Player& player);
     bool groundAhead() const;
-    void remove();
 };

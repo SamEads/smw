@@ -347,6 +347,132 @@ namespace
         check(right <= 1500.0f + TOLERANCE, "walked into a polygon wall (right edge %.2f)", right);
         check(world.feet() == GROUND, "stepped up onto a 16px polygon wall (feet %.2f)", world.feet());
     }
+
+    // A sloped ceiling the way tiles build it: one solid piece per tile, each
+    // from its tile's top down to the line, with flat solid tiles carrying on
+    // from the low end. `drop` is how far it comes down per 16px tile.
+    struct SlopedCeiling
+    {
+        static constexpr float LEFT = 1500.0f;
+        static constexpr float TOP = 300.0f;
+        static constexpr float FLAT = 64.0f;
+        float drop;
+        int tiles;
+
+        float low() const { return TOP + drop * tiles; }
+        float right() const { return LEFT + 16.0f * tiles + FLAT; }
+
+        void build(TestRoom& world) const
+        {
+            for (int tile = 0; tile < tiles; ++tile)
+            {
+                // Its row: the one the line is in (a 45-degree ceiling steps down a row per tile).
+                const float x = LEFT + 16.0f * tile;
+                const float from = TOP + drop * tile;
+                const float rowTop = TOP + std::floor(drop * tile / 16.0f) * 16.0f;
+                std::vector<sf::Vector2f> piece = { { x, rowTop }, { x + 16.0f, rowTop }, { x + 16.0f, from + drop } };
+                if (from > rowTop)
+                    piece.push_back({ x, from });
+                world.addShape(CollisionShape::Polygon, piece, false);
+            }
+            const float rowTop = low() - 16.0f;
+            world.addRect(LEFT + 16.0f * tiles, rowTop, FLAT, 16.0f);
+            // Walls at either end, so nothing gets round and over the top.
+            world.addRect(LEFT - 16.0f, TOP - 200.0f, 16.0f, 200.0f);
+            world.addRect(right(), TOP - 200.0f, 16.0f, low() - TOP + 200.0f);
+        }
+
+        // The underside over x; false where there's none.
+        bool at(float x, float& y) const
+        {
+            if (x < LEFT || x > right())
+                return false;
+            y = std::min(TOP + (x - LEFT) * drop / 16.0f, low());
+            return true;
+        }
+    };
+
+    // Jumping up into a sloped ceiling made of tiles, on the move: the head
+    // follows the underside from tile to tile (and on under the flat tiles
+    // after it) without going through it or being stopped dead sideways.
+    void testCeilingSlopeTiles()
+    {
+        for (const SlopedCeiling ceiling : { SlopedCeiling{ 4.0f, 4 }, SlopedCeiling{ 16.0f, 3 } })
+        {
+            // Headroom for a jump that reaches it from anywhere underneath.
+            const float floor = ceiling.low() + 34.0f;
+            for (int direction : { 1, -1 })
+            {
+                for (float speed : { 1.25f, 3.0f })
+                {
+                    int bonks = 0;
+                    for (float startX = SlopedCeiling::LEFT - 30.0f; startX < ceiling.right() + 30.0f; startX += 3.7f)
+                    {
+                        TestRoom world;
+                        ceiling.build(world);
+                        world.addRect(1300.0f, floor, 500.0f, 16.0f);
+                        world.place(startX, floor);
+                        world.step({});
+                        world.player->hspd = direction * speed;
+
+                        const std::vector<Key> keys = { direction > 0 ? Key::Right : Key::Left, Key::Z, Key::X };
+                        bool through = false;
+                        bool stopped = false;
+                        float worst = 0.0f;
+                        for (int tick = 0; tick < 60; ++tick)
+                        {
+                            const float rising = world.player->vspd;
+                            world.step(keys);
+                            float underside = 0.0f;
+                            if (!ceiling.at(world.centerX(), underside))
+                                continue;
+                            if (world.top() < underside - 0.5f)
+                            {
+                                through = true;
+                                worst = std::max(worst, underside - world.top());
+                            }
+                            if (!world.player->isOnFloor() && world.player->hspd == 0.0f)
+                                stopped = true;
+                            if (rising < 0.0f && world.player->vspd >= 0.0f && std::abs(world.top() - underside) < 1.0f)
+                                ++bonks;
+                        }
+                        check(!through, "ceiling dropping %g a tile, going %d at %g from x %.1f: head went %.2f through it",
+                            ceiling.drop, direction, speed, startX, worst);
+                        check(!stopped, "ceiling dropping %g a tile, going %d at %g from x %.1f: stopped dead in the air",
+                            ceiling.drop, direction, speed, startX);
+                    }
+                    check(bonks > 10, "ceiling dropping %g a tile, going %d at %g: only %d jumps reached it", ceiling.drop,
+                        direction, speed, bonks);
+                }
+            }
+        }
+
+        // On the ground there's nowhere to be pushed down to: where the
+        // ceiling comes down to head height is as far as walking goes.
+        {
+            const SlopedCeiling ceiling{ 4.0f, 4 };
+            TestRoom world;
+            ceiling.build(world);
+            const float floor = SlopedCeiling::TOP + 10.0f - world.player->collider.position.y; // head meets it 40px in
+            world.addRect(1300.0f, floor, 500.0f, 16.0f);
+            world.place(SlopedCeiling::LEFT + 6.0f, floor);
+            float deepest = 0.0f;
+            bool sank = false;
+            for (int tick = 0; tick < 150; ++tick)
+            {
+                world.step({ Key::Right, Key::Z });
+                float underside = 0.0f;
+                if (ceiling.at(world.centerX(), underside))
+                    deepest = std::max(deepest, underside - world.top());
+                sank = sank || world.feet() > floor + TOLERANCE;
+            }
+            check(std::abs(world.centerX() - (SlopedCeiling::LEFT + 40.0f)) <= 2.0f,
+                "walking under a ceiling that comes down to head height stops there (x %.2f, wanted %.0f)", world.centerX(),
+                SlopedCeiling::LEFT + 40.0f);
+            check(deepest <= 0.5f && !sank, "without going into the ceiling (%.2f) or the floor (feet %.2f)", deepest,
+                world.feet());
+        }
+    }
 }
 
 std::vector<TestCase> test::slopeTests()
@@ -360,5 +486,6 @@ std::vector<TestCase> test::slopeTests()
         { "semisolid_jump_through", testSemisolidJumpThrough },
         { "polygon_underside_blocks_jump", testPolygonUndersideBlocksJump },
         { "polygon_wall_not_stepped_onto", testPolygonWallNotSteppedOnto },
+        { "ceiling_slope_tiles", testCeilingSlopeTiles },
     };
 }
