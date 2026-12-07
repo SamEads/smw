@@ -29,6 +29,7 @@
 #include "game.h"
 #include "level.h"
 #include "mathhelper.h"
+#include "palette.h"
 #include "player.h"
 #include "qblock.h"
 #include "sineqblock.h"
@@ -467,6 +468,163 @@ namespace
         float right = world.player->x + world.player->collider.position.x + world.player->collider.size.x;
         check(right <= ROW_LEFT, "player overlaps the row's outer face (right edge %.2f)", right);
     }
+
+    // ---------------------------------------------------------------- palettes
+
+    bool sameColour(sf::Color a, sf::Color b)
+    {
+        return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+    }
+
+    // Draws Mario's idle frame on its own, optionally with a palette row.
+    sf::Image renderMario(const Palette* palette, int row, bool flip = false)
+    {
+        Sprite sprite;
+        sprite.load("sprites/mario_small");
+        sprite.play("idle");
+        sprite.setOrigin(16.0f, 32.0f);
+        sprite.flipX = flip;
+        sprite.palette = palette;
+        sprite.paletteRow = row;
+
+        sf::RenderTexture target({ 48, 48 });
+        target.clear(sf::Color::Transparent);
+        sprite.draw(target, 24.0f, 40.0f);
+        target.display();
+        return target.getTexture().copyToImage();
+    }
+
+    // Every colour in Mario's strips is in row 0 of his palette, so every
+    // pixel can be swapped.
+    void testPaletteCoversSprite()
+    {
+        const sf::Image palette(GetAssetDirectory("sprites/palettes/mario_small.png"));
+        check(palette.getSize().x <= Palette::MAX_COLOURS, "palette is %u colours wide (max %d)",
+              palette.getSize().x, Palette::MAX_COLOURS);
+
+        int strips = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(GetAssetDirectory("sprites/mario_small")))
+        {
+            if (entry.path().extension() != ".png")
+                continue;
+            ++strips;
+            const sf::Image strip(entry.path());
+            for (unsigned y = 0; y < strip.getSize().y; ++y)
+            {
+                for (unsigned x = 0; x < strip.getSize().x; ++x)
+                {
+                    sf::Color pixel = strip.getPixel({ x, y });
+                    if (pixel.a == 0)
+                        continue;
+                    bool found = false;
+                    for (unsigned column = 0; column < palette.getSize().x && !found; ++column)
+                    {
+                        sf::Color entryColour = palette.getPixel({ column, 0 });
+                        found = entryColour.a > 0 && entryColour.r == pixel.r && entryColour.g == pixel.g &&
+                                entryColour.b == pixel.b;
+                    }
+                    if (!check(found, "%s: colour #%02x%02x%02x at (%u, %u) isn't in the palette's row 0",
+                               entry.path().filename().string().c_str(), pixel.r, pixel.g, pixel.b, x, y))
+                        return;
+                }
+            }
+        }
+        check(strips > 0, "no strips found for mario_small");
+    }
+
+    // Row N swaps exactly the colours row 0 lists, leaves empty cells alone,
+    // and row 0 (or a row the palette doesn't have) draws the sprite as painted.
+    void testPaletteSwapsColours()
+    {
+        if (!sf::Shader::isAvailable())
+        {
+            std::printf("    (shaders unavailable, skipped)\n");
+            return;
+        }
+
+        const sf::Color CAP(0xff, 0x40, 0x70), OVERALLS(0x20, 0x30, 0x88), BLACK(0, 0, 0);
+        const sf::Color GREEN(0, 255, 0), MAGENTA(255, 0, 255);
+
+        // Row 0: Mario's real colours. Row 1: cap -> green. Row 2: overalls ->
+        // magenta, and the black column left empty, so black stays black.
+        const sf::Image real(GetAssetDirectory("sprites/palettes/mario_small.png"));
+        sf::Image image({ real.getSize().x, 3 });
+        int capColumn = -1, overallsColumn = -1, blackColumn = -1;
+        for (unsigned x = 0; x < real.getSize().x; ++x)
+        {
+            sf::Color colour = real.getPixel({ x, 0 });
+            image.setPixel({ x, 0 }, colour);
+            image.setPixel({ x, 1 }, colour);
+            image.setPixel({ x, 2 }, colour);
+            if (sameColour(colour, CAP))
+            {
+                capColumn = static_cast<int>(x);
+                image.setPixel({ x, 1 }, GREEN);
+            }
+            if (sameColour(colour, OVERALLS))
+            {
+                overallsColumn = static_cast<int>(x);
+                image.setPixel({ x, 2 }, MAGENTA);
+            }
+            if (sameColour(colour, BLACK))
+            {
+                blackColumn = static_cast<int>(x);
+                image.setPixel({ x, 2 }, sf::Color::Transparent);
+            }
+        }
+        if (!check(capColumn >= 0 && overallsColumn >= 0 && blackColumn >= 0,
+                   "Mario's palette is missing the cap, overalls or black colour"))
+            return;
+
+        const Palette palette(image);
+        check(palette.rows() == 3, "palette has %d rows, expected 3", palette.rows());
+
+        const sf::Image painted = renderMario(nullptr, 0);
+        int capPixels = 0, overallsPixels = 0, blackPixels = 0;
+        for (unsigned y = 0; y < painted.getSize().y; ++y)
+        {
+            for (unsigned x = 0; x < painted.getSize().x; ++x)
+            {
+                sf::Color pixel = painted.getPixel({ x, y });
+                capPixels += sameColour(pixel, CAP);
+                overallsPixels += sameColour(pixel, OVERALLS);
+                blackPixels += sameColour(pixel, BLACK);
+            }
+        }
+        check(capPixels > 0 && overallsPixels > 0 && blackPixels > 0,
+              "idle frame has %d cap, %d overalls, %d black pixels", capPixels, overallsPixels, blackPixels);
+
+        struct Case
+        {
+            const char* name;
+            int row;
+            bool flip;
+        };
+        for (const Case& c : { Case{ "row 0", 0, false }, Case{ "row 1", 1, false }, Case{ "row 1 flipped", 1, true },
+                               Case{ "row 2", 2, false }, Case{ "missing row 5", 5, false } })
+        {
+            const sf::Image reference = c.flip ? renderMario(nullptr, 0, true) : painted;
+            const sf::Image drawn = renderMario(&palette, c.row, c.flip);
+            int wrong = 0;
+            for (unsigned y = 0; y < drawn.getSize().y; ++y)
+            {
+                for (unsigned x = 0; x < drawn.getSize().x; ++x)
+                {
+                    sf::Color before = reference.getPixel({ x, y });
+                    sf::Color expected = before;
+                    if (c.row == 1 && sameColour(before, CAP))
+                        expected = GREEN;
+                    if (c.row == 2 && sameColour(before, OVERALLS))
+                        expected = MAGENTA;
+                    sf::Color after = drawn.getPixel({ x, y });
+                    if (!sameColour(after, expected) && ++wrong <= 3)
+                        check(false, "%s: pixel (%u, %u) is #%02x%02x%02x%02x, expected #%02x%02x%02x%02x", c.name, x, y,
+                              after.r, after.g, after.b, after.a, expected.r, expected.g, expected.b, expected.a);
+                }
+            }
+            check(wrong == 0, "%s: %d pixels wrong", c.name, wrong);
+        }
+    }
 }
 
 std::vector<test::TestCase> test::renderTests()
@@ -480,5 +638,7 @@ std::vector<test::TestCase> test::renderTests()
         { "composite_frame_matches_layers", testCompositeFrameMatchesLayers },
         { "block_seam_keeps_momentum", testBlockSeamKeepsMomentum },
         { "block_outer_face_is_wall", testBlockOuterFaceIsWall },
+        { "palette_covers_sprite", testPaletteCoversSprite },
+        { "palette_swaps_colours", testPaletteSwapsColours },
     };
 }

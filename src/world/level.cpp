@@ -8,16 +8,12 @@
 #include <unordered_map>
 
 #include "backgroundlayer.h"
-#include "beachkoopa.h"
-#include "blueblock.h"
-#include "koopa.h"
+#include "objects.h"
 #include "player.h"
 #include "project.h"
-#include "qblock.h"
-#include "shell.h"
-#include "sineqblock.h"
 #include "tilecollision.h"
 #include "tilemaplayer.h"
+#include "warp.h"
 #include "tiles.h"
 
 namespace
@@ -41,43 +37,15 @@ namespace
         return { data.at(0).get<float>(), data.at(1).get<float>() };
     }
 
-    // Object types a level can place. `create` makes the object at (x, y)
-    // and returns it (or nullptr for markers like player_start). `spawns`:
-    // the object comes and goes with the camera through a spawn point (see
-    // SpawnPoint) instead of existing from the start.
-    struct ObjectType
+    std::string describe(const Warp& warp)
     {
-        std::function<GameObject*(Room&, const nlohmann::json&, float, float)> create;
-        bool spawns = false;
-    };
-
-    const std::unordered_map<std::string, ObjectType>& objectTypes()
-    {
-        static const std::unordered_map<std::string, ObjectType> types = {
-            { "player_start", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                {
-                    static_cast<Level&>(room).playerStart = { x, y };
-                    return nullptr;
-                } } },
-            { "qblock", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<QBlock>(&room, x, y); } } },
-            { "sineqblock", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<SineQBlock>(&room, x, y); } } },
-            // (Placed by its top-left corner, like the other blocks.)
-            { "blue_block", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<BlueBlock>(&room, x + 8.0f, y + 16.0f); } } },
-            { "beach_koopa", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<BeachKoopa>(&room, x, y); }, true } },
-            { "koopa", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<Koopa>(&room, x, y); }, true } },
-            { "shell", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<Shell>(&room, x, y); }, true } },
-        };
-        return types;
+        const std::string what = warp.kind == Warp::Kind::Door ? "door" : "pipe";
+        return what + (warp.name.empty() ? "" : " '" + warp.name + "'") + " at (" + std::to_string(static_cast<int>(warp.x)) + ", " +
+            std::to_string(static_cast<int>(warp.y)) + ")";
     }
 }
 
-Level::Level(const std::filesystem::path& path, Game* game) : Room(game)
+Level::Level(const std::filesystem::path& path, Game* game) : Room(game), path(path)
 {
     std::ifstream input(path);
     if (!input)
@@ -143,33 +111,34 @@ void Level::load(const nlohmann::json& data)
             const int layerDepth = layerData.value("depth", 0);
             for (const auto& objectData : layerData["objects"])
             {
-                const std::string type = objectData.at("type").get<std::string>();
-                auto found = objectTypes().find(type);
-                if (found == objectTypes().end())
+                const std::string typeName = objectData.at("type").get<std::string>();
+                const ObjectType* type = Objects::find(typeName);
+                if (!type)
                 {
-                    std::cerr << "Level: unknown object type '" << type << "', skipped\n";
+                    std::cerr << "Level: unknown object type '" << typeName << "', skipped\n";
                     continue;
                 }
-                hasPlayerStart = hasPlayerStart || type == "player_start";
+                // A value its type doesn't offer stops the load here, not when it spawns.
+                type->check(objectData);
+                hasPlayerStart = hasPlayerStart || typeName == "player_start";
                 const float x = objectData.at("x").get<float>();
                 const float y = objectData.at("y").get<float>();
                 const int depth = objectData.value("depth", layerDepth);
-                const auto& create = found->second.create;
-                if (found->second.spawns)
+                if (type->spawns)
                 {
                     SpawnPoint spawn;
                     spawn.x = x;
                     spawn.y = y;
-                    spawn.create = [create, objectData, x, y, depth](Room& room)
+                    spawn.create = [type, objectData, x, y, depth](Room& room)
                     {
-                        GameObject* object = create(room, objectData, x, y);
+                        GameObject* object = type->create(*type, room, objectData, x, y);
                         if (object)
                             object->depth = depth;
                         return object;
                     };
                     spawns.push_back(std::move(spawn));
                 }
-                else if (GameObject* object = create(*this, objectData, x, y))
+                else if (GameObject* object = type->create(*type, *this, objectData, x, y))
                     object->depth = depth;
             }
             continue;
@@ -271,4 +240,137 @@ void Level::load(const nlohmann::json& data)
     player = create<Player>(this, *game);
     player->x = player->xPrevious = playerStart.x;
     player->y = player->yPrevious = playerStart.y;
+
+    checkWarps();
+}
+
+GameObject* Level::place(const nlohmann::json& object)
+{
+    const ObjectType* type = Objects::find(object.value("type", ""));
+    if (!type)
+        return nullptr;
+    type->check(object);
+    return type->create(*type, *this, object, object.value("x", 0.0f), object.value("y", 0.0f));
+}
+
+Warp* Level::entrance(const std::string& name) const
+{
+    for (const auto& object : objects)
+        if (auto* warp = dynamic_cast<Warp*>(object.get()))
+            if (warp->name == name)
+                return warp;
+    return nullptr;
+}
+
+void Level::checkWarps() const
+{
+    std::vector<const Warp*> warps;
+    for (const auto& object : objects)
+        if (const auto* warp = dynamic_cast<const Warp*>(object.get()))
+            warps.push_back(warp);
+
+    for (const Warp* warp : warps)
+        for (const Warp* other : warps)
+            if (warp != other && !warp->name.empty() && warp->name == other->name)
+                throw std::runtime_error(describe(*warp) + ": another pipe or door here has the same name");
+
+    for (const Warp* warp : warps)
+    {
+        if (warp->to.empty())
+            continue;
+        const std::string where = describe(*warp) + " leads to '" + warp->to + "', but ";
+        std::string area, entranceName;
+        Warp::parse(warp->to, area, entranceName);
+        if (area.empty() && entranceName.empty())
+            throw std::runtime_error(where + "that names neither an area nor an entrance");
+        if (area.empty() || area == name())
+        {
+            if (!entranceName.empty() && !entrance(entranceName))
+                throw std::runtime_error(where + "this area has no pipe or door named '" + entranceName + "'");
+            continue;
+        }
+        // Another area. (A level built from data has no folder to look in.)
+        if (path.empty())
+            continue;
+        const std::filesystem::path file = path.parent_path() / (area + ".json");
+        std::ifstream input(file);
+        if (!input)
+            throw std::runtime_error(where + "there is no level " + file.filename().string());
+        if (entranceName.empty())
+            continue;
+        const nlohmann::json other = nlohmann::json::parse(input, nullptr, false);
+        bool found = false;
+        if (other.is_object())
+            for (const auto& layer : other.value("layers", nlohmann::json::array()))
+                for (const auto& object : layer.value("objects", nlohmann::json::array()))
+                {
+                    const std::string type = object.value("type", "");
+                    found = found || ((type == "pipe" || type == "door") && object.value("name", "") == entranceName);
+                }
+        if (!found)
+            throw std::runtime_error(where + file.filename().string() + " has no pipe or door named '" + entranceName + "'");
+    }
+}
+
+bool Level::followWarp(std::unique_ptr<Level>& level, const Loader& loader)
+{
+    Game* game = level->game;
+    if (!game || !game->pendingWarp)
+        return false;
+    const std::string to = *game->pendingWarp;
+    game->pendingWarp.reset();
+
+    std::string area, entranceName;
+    Warp::parse(to, area, entranceName);
+    try
+    {
+        std::unique_ptr<Level> next;
+        if (!area.empty() && area != level->name())
+        {
+            next = loader ? loader(area) : std::make_unique<Level>(level->path.parent_path() / (area + ".json"), game);
+            if (!next)
+                throw std::runtime_error("there is no area '" + area + "'");
+        }
+        Level& destination = next ? *next : *level;
+        Warp* entrance = entranceName.empty() ? nullptr : destination.entrance(entranceName);
+        if (!entranceName.empty() && !entrance)
+            throw std::runtime_error("no pipe or door named '" + entranceName + "' there");
+
+        if (next)
+            next->continueFrom(*level);
+        Player& player = *destination.player;
+        if (entrance)
+            entrance->receive(player);
+        else
+        {
+            // No entrance named: the area's start, as the screen comes back.
+            player.x = player.xPrevious = destination.playerStart.x;
+            player.y = player.yPrevious = destination.playerStart.y;
+            player.arrivedAt = nullptr;
+            Player::Travel leg;
+            leg.frames = 8;
+            leg.animation = "idle";
+            leg.fade = Player::Travel::Fade::In;
+            player.travel(leg);
+        }
+        destination.snapCamera();
+        if (!next)
+            return false;
+        level = std::move(next);
+        return true;
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Can't go to '" << to << "': " << error.what() << "\n";
+        // Back out the way they went in.
+        Player& player = *level->player;
+        for (const auto& object : level->objects)
+            if (object.get() == player.arrivedAt)
+            {
+                static_cast<Warp*>(object.get())->receive(player);
+                return false;
+            }
+        level->fade = 0.0f;
+        return false;
+    }
 }

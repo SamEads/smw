@@ -29,10 +29,12 @@ void Koopa::onStomped()
 {
     Shell* shell = room->create<Shell>(room, x, y);
     shell->depth = depth;
+    shell->setPalette(palette(), paletteRow());
     room->handOff(this, shell);
 
     BeachKoopa* koopa = room->create<BeachKoopa>(room, x, y);
     koopa->depth = depth;
+    koopa->setPalette(palette(), paletteRow());
     koopa->knockLoose(-direction * KNOCKED_LOOSE_SPEED);
     remove();
 }

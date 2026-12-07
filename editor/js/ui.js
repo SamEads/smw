@@ -2,7 +2,7 @@
 // inspector (tile behaviors / objects / shapes), level settings, help.
 
 import { api } from "./api.js";
-import { image, ready } from "./project.js";
+import { image, objectPreview, ready } from "./project.js";
 import { drawTile } from "./renderer.js";
 import { makeStamp } from "./stamp.js";
 import { TOOLS } from "./tools.js";
@@ -36,12 +36,17 @@ const SLOPE_PRESETS = [
   { label: "Half-height flat", line: [0, 8, 16, 8] },
 ];
 
+// Grid sizes offered in the top bar, in px.
+const GRID_SIZES = [32, 16, 8, 4, 2, 1];
+
 const SHORTCUTS = [
   ["Tools", "B brush · E eraser · R rectangle · F fill · I picker · M select · P shapes · H pan"],
   ["Brush / selection", "X mirror · Y flip · Z rotate clockwise · Shift+Z counter-clockwise"],
   ["Painting", "Left paints · right erases · Alt+click picks a tile from the map (drag picks a block)"],
   ["Selection", "Ctrl+C copy · Ctrl+X cut · Ctrl+V paste · Delete clears · Ctrl+A all · Esc / Enter drops · arrows nudge · Alt+drag copies"],
-  ["Object layers", "Brush: click places · drag moves · Alt+drag duplicates · right-click deletes · Shift: no snapping · arrows nudge 1px · Eraser deletes"],
+  ["Object layers: brush", "Click places · drag paints one per grid cell · right-drag deletes · Alt+click picks the type · Shift: no snapping"],
+  ["Object layers: select", "Click selects · Ctrl+click adds · drag an object to move · drag empty space to box-select · Alt+drag copies · arrows nudge 1px (Shift: one grid step) · Ctrl+C / X / V · Delete"],
+  ["Grid", "The size menu next to Grid sets what objects and shapes snap to (tiles are always 16 px)"],
   ["Shapes", "Click adds points · Enter / right-click / double-click finishes · Backspace removes a point · drag points to edit"],
   ["Layers", "[ and ] switch the active layer"],
   ["View", "Wheel zooms · Shift+wheel pans sideways · Space-drag or middle-drag pans · = / - zoom · 0 fits the level"],
@@ -103,10 +108,15 @@ export class UI {
       box.checked = editor.options[option];
       box.onchange = () => editor.setOption(option, box.checked);
     }
+    const snap = $("opt-snap");
+    snap.replaceChildren(...GRID_SIZES.map((v) => h("option", { value: v }, `${v} px`)));
+    snap.value = editor.options.snap;
+    snap.onchange = () => editor.setOption("snap", Number(snap.value));
   }
 
   refreshOptions() {
     for (const option of ["grid", "collision", "dimOthers", "live"]) $(`opt-${option}`).checked = this.editor.options[option];
+    $("opt-snap").value = this.editor.options.snap;
   }
 
   async refreshLevelList(selected) {
@@ -124,6 +134,8 @@ export class UI {
     $("dirty").textContent = dirty ? "unsaved" : "";
     $("dirty").className = dirty ? "dirty" : "clean";
     document.title = `${dirty ? "● " : ""}${editor.levelName || "Level editor"}`;
+    // (The editor application, if that's what this is running in.)
+    if (dirty !== this.reportedDirty) window.editorAppSetDirty?.((this.reportedDirty = dirty));
     $("undo").disabled = !editor.history.undo.length && !editor.floating;
     $("redo").disabled = !editor.history.redo.length;
   }
@@ -350,7 +362,20 @@ export class UI {
             return button;
           }),
         ),
-        this.snapSelect(),
+        h("p", { class: "muted" }, tool === "object" ? "Click places, drag paints one per grid cell. Right-drag deletes. To move objects, use Select (M)." : "Click or drag over objects to delete them."),
+      );
+    } else if (tool === "objectSelect") {
+      panel.append(
+        h("h2", {}, "Select objects"),
+        h("p", { class: "muted" }, "Click an object, or drag a box around several. Drag a selected object to move them all; Alt+drag moves a copy. To add objects, use the Brush (B)."),
+        h(
+          "div",
+          { class: "row" },
+          h("button", { onclick: () => editor.tools.copyObjects(false) }, "Copy"),
+          h("button", { onclick: () => editor.tools.copyObjects(true) }, "Cut"),
+          h("button", { onclick: () => editor.tools.pasteObjects() }, "Paste"),
+          h("button", { onclick: () => editor.deleteSelectedObjects() }, "Delete"),
+        ),
       );
     } else if (tool === "shape") {
       const kinds = [
@@ -367,23 +392,8 @@ export class UI {
             h("button", { class: editor.shapeKind === kind ? "active" : "", onclick: () => ((editor.shapeKind = kind), editor.tools.cancel(), this.refreshToolPanel()) }, label),
           ),
         ),
-        this.snapSelect(),
       );
     }
-  }
-
-  snapSelect() {
-    const editor = this.editor;
-    return h(
-      "label",
-      { title: "Shift: 1 px" },
-      "Snap",
-      h(
-        "select",
-        { onchange: (e) => editor.setOption("snap", Number(e.target.value)) },
-        ...[16, 8, 4, 1].map((v) => h("option", { value: v, selected: editor.options.snap === v }, v === 1 ? "1 px" : `${v} px`)),
-      ),
-    );
   }
 
   brushText() {
@@ -421,19 +431,30 @@ export class UI {
   }
 
   drawObjectIcon(canvas, type) {
-    const sprite = this.editor.project.objectSprite(type);
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!sprite || !ready(sprite.img)) {
-      ctx.fillStyle = "#f0f";
-      ctx.fillRect(8, 8, 16, 16);
+    const preview = objectPreview({ type });
+    if (preview) {
+      // The game's picture of it, without anything only the editor shows.
+      const { body, img, ox, oy } = preview;
+      const scale = Math.min(canvas.width / body.w, canvas.height / body.h, 2);
+      ctx.drawImage(img, ox + body.x, oy + body.y, body.w, body.h, (canvas.width - body.w * scale) / 2, (canvas.height - body.h * scale) / 2, body.w * scale, body.h * scale);
       return;
     }
-    const scale = Math.min(canvas.width / sprite.w, canvas.height / sprite.h, 2);
-    const w = sprite.w * scale;
-    const h2 = sprite.h * scale;
-    ctx.drawImage(sprite.img, sprite.sx, sprite.sy, sprite.w, sprite.h, (canvas.width - w) / 2, (canvas.height - h2) / 2, w, h2);
+    const zone = this.editor.project.objectZone(type);
+    if (zone) {
+      // A zone has no picture: show its shape.
+      const scale = Math.min((canvas.width - 4) / zone.w, (canvas.height - 4) / zone.h);
+      const w = zone.w * scale;
+      const zh = zone.h * scale;
+      ctx.fillStyle = "rgba(60, 200, 230, 0.35)";
+      ctx.strokeStyle = "rgba(20, 110, 140, 0.95)";
+      ctx.fillRect((canvas.width - w) / 2, (canvas.height - zh) / 2, w, zh);
+      ctx.strokeRect((canvas.width - w) / 2 + 0.5, (canvas.height - zh) / 2 + 0.5, w - 1, zh - 1);
+      return;
+    }
+    // (Otherwise its picture is on its way.)
   }
 
   // ------------------------------------------------------------ palette
@@ -611,6 +632,10 @@ export class UI {
     if (!editor.level) return;
     if (this.editBehaviors && this.paletteLayer()) return this.behaviorInspector(box);
     if (editor.mode === "objects" && editor.selectedObject && editor.level.layerOf(editor.selectedObject)) return this.objectInspector(box);
+    if (editor.mode === "objects" && editor.selectedObjects.length > 1) {
+      box.append(h("h2", {}, "Objects"), h("p", { class: "muted" }, `${editor.selectedObjects.length} objects selected. Select one to edit its fields.`));
+      return;
+    }
     if (editor.tool === "shape" && editor.selectedShape !== null && editor.level.shapes[editor.selectedShape]) return this.shapeInspector(box);
     if (editor.selection) {
       const s = editor.selection;
@@ -774,7 +799,30 @@ export class UI {
       this.refreshInspector();
     };
     const { type, x, y, depth, ...rest } = object;
+    // The type's own fields get a control each; anything else stays in the box below.
+    const fields = editor.project.objectFields(type);
+    for (const field of fields) delete rest[field.name];
     const restText = Object.keys(rest).length ? JSON.stringify(rest, null, 2) : "";
+    // Only a value that differs from the default is written to the level.
+    const setField = (field, value) =>
+      change((o) => {
+        if (value === field.default || value === "" || value === null) delete o[field.name];
+        else o[field.name] = value;
+      });
+    const fieldControl = (field) => {
+      const value = object[field.name] ?? field.default;
+      if (field.options)
+        return h(
+          "select",
+          { onchange: (e) => setField(field, e.target.value) },
+          // (A value the type no longer offers still shows, so it can be changed.)
+          ...[...new Set([...field.options, value])].map((option) => h("option", { value: option, selected: option === value }, option)),
+        );
+      if (typeof field.default === "boolean") return h("input", { type: "checkbox", checked: !!value, onchange: (e) => setField(field, e.target.checked) });
+      if (typeof field.default === "number")
+        return h("input", { type: "number", value: value ?? "", onchange: (e) => setField(field, e.target.value === "" ? null : Number(e.target.value)) });
+      return h("input", { type: "text", value: value ?? "", onchange: (e) => setField(field, e.target.value) });
+    };
     box.append(
       h("h2", {}, "Object"),
       h(
@@ -821,10 +869,13 @@ export class UI {
           },
         ),
       ),
+      ...fields.map((field) =>
+        typeof field.default === "boolean" && !field.options ? h("label", { class: "check" }, fieldControl(field), field.name) : h("label", {}, field.name, fieldControl(field)),
+      ),
       h(
         "label",
         {},
-        "Properties",
+        "Other properties (JSON)",
         h("textarea", {
           rows: 4,
           value: restText,
@@ -838,13 +889,14 @@ export class UI {
               return;
             }
             change((o) => {
-              for (const key of Object.keys(o)) if (!["type", "x", "y", "depth"].includes(key)) delete o[key];
+              const kept = ["type", "x", "y", "depth", ...fields.map((field) => field.name)];
+              for (const key of Object.keys(o)) if (!kept.includes(key)) delete o[key];
               Object.assign(o, parsed);
             });
           },
         }),
       ),
-      h("button", { class: "danger", onclick: () => editor.deleteSelectedObject() }, "Delete object"),
+      h("button", { class: "danger", onclick: () => editor.deleteSelectedObjects() }, "Delete object"),
     );
   }
 
@@ -860,6 +912,25 @@ export class UI {
   }
 
   // ------------------------------------------------------------ dialogs
+
+  // The application's window is being closed with unsaved changes.
+  closeDialog() {
+    const editor = this.editor;
+    const close = () => window.editorAppClose?.();
+    this.dialog("Unsaved changes", h("p", {}, `'${editor.levelName}' has changes that aren't saved.`), [
+      ["Cancel", null],
+      ["Close without saving", close, "danger"],
+      [
+        "Save and close",
+        async () => {
+          await editor.save();
+          if (editor.isDirty()) return false;
+          close();
+        },
+        "primary",
+      ],
+    ]);
+  }
 
   dialog(title, body, buttons) {
     const dialog = $("dialog");

@@ -1,5 +1,7 @@
 // assets/project.json, plus image loading for tilesets and object sprites.
 
+import { api } from "./api.js";
+
 const images = new Map();
 let onImageLoad = () => {};
 
@@ -26,9 +28,52 @@ export function image(path) {
 
 export const ready = (img) => img.complete && !img.failed && img.naturalWidth > 0;
 
+// Pictures of objects as the game itself draws them, from the editor
+// application (see objectPreview in editor/app/main.cpp). An object's picture
+// depends on its type and fields, not on where it is.
+//   key -> { img, ox, oy, body: { x, y, w, h } }, or "loading", or "none"
+const previews = new Map();
+
+function previewKey(object) {
+  const { x, y, depth, ...rest } = object;
+  return JSON.stringify(Object.fromEntries(Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : 1))));
+}
+
+async function fetchPreview(key) {
+  const data = await api.preview(JSON.parse(key)).catch(() => ({ empty: true }));
+  if (!data.png) {
+    // (A picture it had stays, if the game can't draw this any more.)
+    if (typeof previews.get(key) !== "object") previews.set(key, "none");
+    onImageLoad(key);
+    return;
+  }
+  const img = new Image();
+  img.onload = () => {
+    const [bx, by, w, h] = data.body;
+    previews.set(key, { img, ox: data.origin[0], oy: data.origin[1], body: { x: bx, y: by, w, h } });
+    onImageLoad(key);
+  };
+  img.src = data.png;
+}
+
+// The game's picture of an object, or null while it's loading or if the game
+// draws nothing for it. An object the game refuses to make (a field value
+// its type doesn't offer) is shown as a plain one of its type.
+export function objectPreview(object) {
+  const key = previewKey(object);
+  const found = previews.get(key);
+  if (found === undefined) {
+    previews.set(key, "loading");
+    fetchPreview(key);
+  }
+  if (found === "none" && Object.keys(JSON.parse(key)).length > 1) return objectPreview({ type: object.type });
+  return typeof found === "object" ? found : null;
+}
+
 // Re-fetches every image (e.g. a tileset PNG edited in Aseprite), swapping
 // each in once its new copy has loaded, so nothing blinks out meanwhile.
 export function refreshImages() {
+  if (previews.size) api.refresh().then(() => [...previews.keys()].forEach(fetchPreview));
   for (const [path, old] of images) {
     const fresh = new Image();
     fresh.onload = () => {
@@ -45,8 +90,14 @@ export class Project {
     this.data = data;
     data.tileSize ??= 16;
     data.tilesets ??= {};
-    data.objects ??= {};
     data.music ??= {};
+    // The kinds of object a level can place, as the game declares them
+    // (src/world/objects.cpp): [{ type, zone: [w, h]?, fields: [{ name, default, options? }] }].
+    this.objects = [];
+  }
+
+  setObjects(list) {
+    this.objects = list;
   }
 
   songNames() {
@@ -115,22 +166,27 @@ export class Project {
   }
 
   objectTypes() {
-    return Object.keys(this.data.objects);
+    return this.objects.map((entry) => entry.type);
   }
 
-  // How to draw an object type: { img, sx, sy, w, h, ox, oy } (img may not be ready).
-  objectSprite(type) {
-    const info = this.data.objects[type];
-    if (!info || !info.sprite) return null;
-    const img = image(info.sprite);
-    let w = info.size?.[0] || 0;
-    let h = info.size?.[1] || 0;
-    if (ready(img)) {
-      const strip = /_strip(\d+)\.png$/.exec(info.sprite);
-      if (!w) w = strip ? img.naturalWidth / Number(strip[1]) : img.naturalWidth;
-      if (!h) h = img.naturalHeight;
-    }
-    return { img, sx: 0, sy: 0, w: w || 16, h: h || 16, ox: info.origin?.[0] || 0, oy: info.origin?.[1] || 0 };
+  // The settings the game gives objects of a type, as
+  // [{ name, options, default }]. `options` is null unless it's a pick-one field.
+  objectFields(type) {
+    const entry = this.objects.find((candidate) => candidate.type === type);
+    return (entry?.fields || []).map((field) => ({ name: field.name, options: field.options?.length ? field.options : null, default: field.default ?? null }));
+  }
+
+  // A type the game doesn't draw (a pipe mouth, a door) has a zone instead:
+  // the area it covers, { w, h }. null for everything else.
+  objectZone(type) {
+    const zone = this.objects.find((candidate) => candidate.type === type)?.zone;
+    return zone ? { w: zone[0], h: zone[1] } : null;
+  }
+
+  // An object's value for one of its type's fields: its own, or the default.
+  objectValue(object, name) {
+    if (object[name] !== undefined) return object[name];
+    return this.objectFields(object.type).find((field) => field.name === name)?.default ?? null;
   }
 
   // Adds tilesets found on disk that project.json doesn't list, and themes

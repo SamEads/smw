@@ -33,6 +33,8 @@
 #include "koopa.h"
 #include "level.h"
 #include "musicplayer.h"
+#include "objects.h"
+#include "palette.h"
 #include "player.h"
 #include "points.h"
 #include "project.h"
@@ -40,6 +42,9 @@
 #include "shard.h"
 #include "shell.h"
 #include "sineqblock.h"
+#include "sprite.h"
+#include "textures.h"
+#include "warp.h"
 #include "skidsmoke.h"
 #include "smallstars.h"
 #include "solid.h"
@@ -1765,6 +1770,524 @@ namespace
 
     // ------------------------------------------------------- image layers
 
+    // The koopa family's "color" field: declared in project.json, picks a row
+    // of the koopa palette, and survives koopa -> shell -> koopa.
+    void testObjectFields()
+    {
+        // The palette the koopa family's colours are rows of.
+        const auto colorOf = [](const char* type) {
+            const ObjectType* found = Objects::find(type);
+            return found ? found->field("color") : nullptr;
+        };
+        for (const char* type : { "koopa", "shell", "beach_koopa" })
+        {
+            const ObjectField* color = colorOf(type);
+            if (!check(color && !color->palette.empty(), "%s has a color field with a palette", type))
+                return;
+            // One palette row per option, or a colour would silently draw as another.
+            const sf::Image palette(GetAssetDirectory(color->palette));
+            check(palette.getSize().y == color->options.size(), "%s: %zu color options but %u palette rows", type,
+                color->options.size(), palette.getSize().y);
+            check(color->optionOf(nlohmann::json::object()) == 0, "%s: the default color is the palette's row 0", type);
+        }
+        check(Objects::find("koopa")->field("colour") == nullptr && colorOf("qblock") == nullptr && Objects::find("squid") == nullptr,
+            "a field or a type that isn't declared isn't there");
+        bool caught = false;
+        try
+        {
+            Objects::find("koopa")->flag("winged", nlohmann::json::object());
+        }
+        catch (const std::logic_error&)
+        {
+            caught = true;
+        }
+        check(caught, "code that asks a type for a field it doesn't declare is told so");
+
+        // What the editor is told.
+        const nlohmann::json described = Objects::describe();
+        nlohmann::json koopa, pipe;
+        std::vector<std::string> order;
+        for (const auto& entry : described)
+        {
+            order.push_back(entry["type"]);
+            if (entry["type"] == "koopa")
+                koopa = entry;
+            if (entry["type"] == "pipe")
+                pipe = entry;
+        }
+        check(order.size() == Objects::all().size() && order.front() == "player_start", "the editor's list has every type, in the table's order");
+        check(koopa["fields"].size() == 1 && koopa["fields"][0]["name"] == "color" && koopa["fields"][0]["default"] == "green" &&
+                koopa["fields"][0]["options"].size() == 4 && !koopa.contains("zone"),
+            "a koopa is described with its color options (%s)", koopa.dump().c_str());
+        check(pipe["zone"] == nlohmann::json({ 32.0, 32.0 }) && pipe["fields"].size() == 3 && pipe["fields"][1]["name"] == "name" &&
+                pipe["fields"][1]["default"] == "" && !pipe["fields"][1].contains("options"),
+            "a pipe is described with its zone and text fields (%s)", pipe.dump().c_str());
+
+        // Every colour painted in the family's strips is in row 0, so every pixel can be recoloured.
+        {
+            const sf::Image palette(GetAssetDirectory(colorOf("koopa")->palette));
+            for (const char* folder : { "sprites/koopa", "sprites/shell_green", "sprites/beach_koopa" })
+                for (const auto& entry : std::filesystem::directory_iterator(GetAssetDirectory(folder)))
+                {
+                    const sf::Image strip(entry.path());
+                    bool covered = true;
+                    for (unsigned y = 0; y < strip.getSize().y && covered; ++y)
+                        for (unsigned x = 0; x < strip.getSize().x && covered; ++x)
+                        {
+                            const sf::Color pixel = strip.getPixel({ x, y });
+                            if (pixel.a == 0)
+                                continue;
+                            covered = false;
+                            for (unsigned column = 0; column < palette.getSize().x && !covered; ++column)
+                            {
+                                const sf::Color entryColour = palette.getPixel({ column, 0 });
+                                covered = entryColour.r == pixel.r && entryColour.g == pixel.g && entryColour.b == pixel.b;
+                            }
+                            check(covered, "%s: colour #%02x%02x%02x isn't in the koopa palette's row 0",
+                                entry.path().filename().string().c_str(), pixel.r, pixel.g, pixel.b);
+                        }
+                }
+        }
+
+        // In a level: each object gets the row its color names, or row 0.
+        {
+            nlohmann::json data = levelData(100, 15);
+            auto& objects = data["layers"][1]["objects"];
+            objects.push_back({ { "type", "koopa" }, { "x", 100 }, { "y", 100 }, { "color", "red" } });
+            objects.push_back({ { "type", "shell" }, { "x", 140 }, { "y", 100 }, { "color", "yellow" } });
+            objects.push_back({ { "type", "koopa" }, { "x", 180 }, { "y", 100 } });
+            Game game;
+            Level level(data, &game);
+            auto* red = dynamic_cast<Koopa*>(level.spawnNow(0));
+            auto* yellow = dynamic_cast<Shell*>(level.spawnNow(1));
+            auto* plain = dynamic_cast<Koopa*>(level.spawnNow(2));
+            if (check(red && yellow && plain, "the three objects spawn"))
+            {
+                check(red->paletteRow() == 1 && red->palette(), "a red koopa draws with row 1 (got %d)", red->paletteRow());
+                check(yellow->paletteRow() == 3, "a yellow shell draws with row 3 (got %d)", yellow->paletteRow());
+                check(plain->paletteRow() == 0, "a koopa with no color is the default (row %d)", plain->paletteRow());
+            }
+
+            // A color the type doesn't offer stops the level loading, and says which object.
+            objects.push_back({ { "type", "koopa" }, { "x", 220 }, { "y", 100 }, { "color", "purple" } });
+            std::string message;
+            try
+            {
+                Level bad(data, &game);
+            }
+            catch (const std::exception& error)
+            {
+                message = error.what();
+            }
+            check(message.find("koopa") != std::string::npos && message.find("purple") != std::string::npos &&
+                    message.find("220") != std::string::npos,
+                "a level with a purple koopa is refused, naming it (\"%s\")", message.c_str());
+        }
+
+        // Stomped, a blue koopa leaves a blue shell and a blue beach koopa;
+        // and whoever gets into a blue shell, a blue koopa walks out.
+        {
+            ShellRoom room({});
+            const Palette* palette = &Palette::get(colorOf("koopa")->palette);
+            Koopa* koopa = room.level->create<Koopa>(room.level.get(), 100.0f, SHELL_FLOOR);
+            koopa->setPalette(palette, 2);
+            koopa->direction = -1;
+            room.steps(4);
+            room.stompOn(*koopa);
+            Shell* shell = room.find<Shell>();
+            BeachKoopa* loose = room.find<BeachKoopa>();
+            if (check(shell && loose, "a stomped koopa leaves a shell and a beach koopa"))
+            {
+                check(shell->paletteRow() == 2 && shell->palette() == palette, "the shell keeps its colour (row %d)", shell->paletteRow());
+                check(loose->paletteRow() == 2 && loose->palette() == palette, "so does the beach koopa (row %d)", loose->paletteRow());
+                room.place(40.0f);
+                bool back = room.stepUntil({}, [&] { return room.count<Koopa>() == 1; }, 800);
+                Koopa* again = room.find<Koopa>();
+                if (check(back && again, "it gets back into its shell"))
+                    check(again->paletteRow() == 2 && again->palette() == palette, "and walks out the same colour (row %d)", again->paletteRow());
+            }
+        }
+    }
+
+    // ------------------------------------------------------- pipes and doors
+
+    // Two areas joined by pipes, built from data: "main" (a floor at y 160,
+    // time 300) and "bonus" (a floor at y 100, its own time 50, which must be
+    // ignored). `tick` steps the level and follows warps, as the game loop does.
+    struct WarpWorld
+    {
+        Game game;
+        std::unique_ptr<Level> level;
+        int swaps = 0;
+        bool failLoads = false;
+
+        static nlohmann::json area(const std::string& name)
+        {
+            nlohmann::json data = levelData(40, 15);
+            data["shapes"] = nlohmann::json::array();
+            auto floor = [&](float x, float y, float w) {
+                data["shapes"].push_back({ { "kind", "rect" }, { "position", { x, y } }, { "size", { w, 16.0f } } });
+            };
+            auto& objects = data["layers"][1]["objects"];
+            if (name == "main")
+            {
+                data["time"] = 300;
+                floor(0, 160, 640);
+                objects = { { { "type", "player_start" }, { "x", 40 }, { "y", 160 } } };
+                objects.push_back({ { "type", "pipe" }, { "x", 96 }, { "y", 160 }, { "name", "a" }, { "to", "bonus:b" } });
+                objects.push_back({ { "type", "door" }, { "x", 200 }, { "y", 128 }, { "name", "d1" }, { "to", ":d2" } });
+                objects.push_back({ { "type", "door" }, { "x", 520 }, { "y", 128 }, { "name", "d2" } });
+                // A wall with a sideways pipe in it, and where that comes out.
+                data["shapes"].push_back({ { "kind", "rect" }, { "position", { 320, 96 } }, { "size", { 32, 64 } } });
+                objects.push_back({ { "type", "pipe" }, { "x", 320 }, { "y", 128 }, { "direction", "right" }, { "name", "r1" }, { "to", ":r2" } });
+                objects.push_back({ { "type", "pipe" }, { "x", 440 }, { "y", 128 }, { "direction", "right" }, { "name", "r2" } });
+                // A hanging pipe (its mouth at y 100) that leads to the bonus area's start.
+                objects.push_back({ { "type", "pipe" }, { "x", 260 }, { "y", 68 }, { "direction", "up" }, { "name", "u" }, { "to", "bonus" } });
+            }
+            else
+            {
+                data["time"] = 50;
+                floor(0, 100, 640);
+                objects = { { { "type", "player_start" }, { "x", 60 }, { "y", 100 } } };
+                objects.push_back({ { "type", "pipe" }, { "x", 200 }, { "y", 100 }, { "name", "b" }, { "to", "main:a" } });
+            }
+            return data;
+        }
+
+        std::unique_ptr<Level> load(const std::string& name)
+        {
+            if (failLoads)
+                throw std::runtime_error("no such area");
+            auto loaded = std::make_unique<Level>(area(name), &game);
+            loaded->path = name + ".json";
+            return loaded;
+        }
+
+        WarpWorld()
+        {
+            Keys::keys.fill(false);
+            Keys::keysLast.fill(false);
+            level = load("main");
+        }
+
+        ~WarpWorld()
+        {
+            Keys::keys.fill(false);
+            Keys::keysLast.fill(false);
+        }
+
+        Player& player() { return *level->player; }
+
+        void place(float x, float y)
+        {
+            player().x = player().xPrevious = x;
+            player().y = player().yPrevious = y;
+            player().hspd = player().vspd = 0.0f;
+        }
+
+        void tick(std::initializer_list<sf::Keyboard::Scancode> held = {})
+        {
+            Keys::keysLast = Keys::keys;
+            Keys::keys.fill(false);
+            for (auto key : held)
+                Keys::keys[static_cast<size_t>(key)] = true;
+            level->step();
+            if (Level::followWarp(level, [this](const std::string& name) { return load(name); }))
+                ++swaps;
+        }
+
+        void ticks(int count, std::initializer_list<sf::Keyboard::Scancode> held = {})
+        {
+            for (int i = 0; i < count; ++i)
+                tick(held);
+        }
+
+        // Steps until the player is under control again; false if that takes too long.
+        bool arrive(std::initializer_list<sf::Keyboard::Scancode> held = {}, int limit = 200)
+        {
+            for (int i = 0; i < limit && player().travelling(); ++i)
+                tick(held);
+            return !player().travelling();
+        }
+    };
+
+    void testWarps()
+    {
+        const auto DOWN = sf::Keyboard::Scancode::Down, UP = sf::Keyboard::Scancode::Up, RIGHT = sf::Keyboard::Scancode::Right;
+
+        {
+            // Down a pipe into another area and back.
+            WarpWorld world;
+            world.place(112, 160);
+            world.ticks(90);
+            check(world.player().isOnFloor() && !world.player().travelling() && world.level->levelTime == 298,
+                "standing on a pipe does nothing by itself (time %d)", world.level->levelTime);
+            world.place(140, 160);
+            world.ticks(5, { DOWN });
+            check(!world.player().travelling(), "nor does ducking beside it");
+
+            world.place(112, 160);
+            world.ticks(2);
+            const int timeBefore = world.level->levelTime;
+            world.tick({ DOWN });
+            check(world.player().travelling(), "holding Down on top of it starts the trip");
+            world.ticks(10, { DOWN });
+            check(world.player().y > 165.0f && world.player().x == 112.0f && world.swaps == 0, "the player sinks into it (y %g)", world.player().y);
+            for (int i = 0; i < 40 && world.swaps == 0; ++i)
+                world.tick({ DOWN });
+            check(world.swaps == 1 && world.level->name() == "bonus", "and ends up in the other area ('%s')", world.level->name().c_str());
+            check(!world.game.pendingWarp, "the trip is over as far as the game knows");
+            check(world.player().travelling() && world.player().x == 216.0f && world.player().y > 100.0f && world.level->fade > 0.0f,
+                "inside the pipe it leads to, coming out in the dark (x %g y %g)", world.player().x, world.player().y);
+            const bool out = world.arrive({ DOWN });
+            check(out && world.player().x == 216.0f && world.player().y == 100.0f && world.level->fade == 0.0f,
+                "out on top of that pipe (x %g y %g)", world.player().x, world.player().y);
+            check(world.level->timeLimit == 300 && world.level->levelTime == timeBefore,
+                "the clock came along and didn't run during the trip (%d of %d, was %d)", world.level->levelTime,
+                world.level->timeLimit, timeBefore);
+            // (The player rests 14 px left of the middle of the screen.)
+            check(world.level->camX == 216.0f + 14.0f - GAME_WIDTH / 2.0f, "the camera is there already (camX %g)", world.level->camX);
+            const float camX = world.level->camX;
+            world.ticks(30, { DOWN });
+            check(!world.player().travelling() && world.swaps == 1, "still holding Down doesn't send them straight back");
+            check(std::fabs(world.level->camX - camX) <= 2.0f, "and the camera isn't still catching up (%g -> %g)", camX, world.level->camX);
+            world.ticks(3);
+            world.tick({ DOWN });
+            check(world.player().travelling(), "letting go and pressing again does");
+            for (int i = 0; i < 40 && world.swaps == 1; ++i)
+                world.tick({ DOWN });
+            const bool back = world.arrive();
+            check(world.swaps == 2 && back && world.level->name() == "main" && world.player().x == 112.0f && world.player().y == 160.0f,
+                "back out of the first pipe (x %g y %g)", world.player().x, world.player().y);
+        }
+        {
+            // A door to another door in the same area.
+            WarpWorld world;
+            world.place(208, 160);
+            world.ticks(3);
+            world.ticks(3, { DOWN });
+            check(!world.player().travelling(), "a door doesn't open for Down");
+            world.tick({ UP });
+            check(world.player().travelling(), "it opens for Up");
+            const Level* before = world.level.get();
+            const bool there = world.arrive({ UP });
+            check(there && world.level.get() == before && world.swaps == 0, "a trip within the area doesn't reload it");
+            check(world.player().x == 528.0f && world.player().y == 160.0f, "the player stands at the other door (x %g y %g)",
+                world.player().x, world.player().y);
+            check(world.level->camX > 300.0f, "with the camera on them (camX %g)", world.level->camX);
+            world.ticks(20, { UP });
+            check(!world.player().travelling(), "which, having no destination, takes them nowhere");
+        }
+        {
+            // Sideways: walk into the mouth of a pipe in a wall.
+            WarpWorld world;
+            world.place(300, 160);
+            bool in = false;
+            for (int i = 0; i < 60 && !in; ++i)
+            {
+                world.tick({ RIGHT });
+                in = world.player().travelling();
+            }
+            check(in && world.player().x >= 314.0f && world.player().x <= 317.0f, "walking into a sideways pipe goes in (x %g)", world.player().x);
+            const bool out = world.arrive({ RIGHT });
+            check(out && world.player().x == 428.0f && world.player().y == 160.0f && world.player().facingDirection == -1,
+                "and comes out of the other one's mouth, facing away from it (x %g y %g)", world.player().x, world.player().y);
+        }
+        {
+            // Up into a hanging pipe, to an area's start.
+            WarpWorld world;
+            world.place(276, 114);
+            world.tick({ UP });
+            check(world.player().travelling(), "head at the mouth of a hanging pipe, Up goes in");
+            for (int i = 0; i < 40 && world.swaps == 0; ++i)
+                world.tick({ UP });
+            const bool out = world.arrive();
+            check(world.swaps == 1 && out && world.level->name() == "bonus" && world.player().x == 60.0f && world.player().y == 100.0f,
+                "a destination with no entrance is that area's start (x %g y %g)", world.player().x, world.player().y);
+        }
+        {
+            // The destination won't load: the player comes back out where they went in.
+            WarpWorld world;
+            world.place(112, 160);
+            world.ticks(2);
+            world.failLoads = true;
+            world.ticks(40, { DOWN });
+            const bool out = world.arrive();
+            check(out && world.swaps == 0 && world.level->name() == "main" && world.player().x == 112.0f && world.player().y == 160.0f &&
+                    world.level->fade == 0.0f,
+                "a trip that can't finish puts the player back on the pipe (x %g y %g)", world.player().x, world.player().y);
+        }
+        {
+            // In a pipe, only the part of the player outside the mouth is drawn.
+            WarpWorld world;
+            world.place(112, 160);
+            world.ticks(2);
+            sf::RenderTexture target({ GAME_WIDTH, GAME_HEIGHT });
+            auto drawn = [&](int& below) {
+                target.clear(sf::Color::Transparent);
+                target.setView(world.level->getCameraView(1.0f));
+                world.player().draw(target, 1.0f);
+                // (The player stands a pixel into the ground, so the mouth is at 161.)
+                const int mouth = target.mapCoordsToPixel({ 0.0f, 161.0f }).y;
+                target.display();
+                const sf::Image image = target.getTexture().copyToImage();
+                int pixels = 0;
+                below = 0;
+                for (unsigned y = 0; y < image.getSize().y; ++y)
+                    for (unsigned x = 0; x < image.getSize().x; ++x)
+                        if (image.getPixel({ x, y }).a > 0)
+                        {
+                            ++pixels;
+                            below += static_cast<int>(y) >= mouth;
+                        }
+                return pixels;
+            };
+            int below = 0;
+            const int whole = drawn(below);
+            check(whole > 100 && below == 0, "on the pipe the whole player shows (%d px)", whole);
+            world.ticks(11, { DOWN });
+            const int part = drawn(below);
+            check(part > 0 && part < whole && below == 0, "10 px in, less of them shows and nothing below the mouth (%d px, %d below)", part, below);
+            world.ticks(18, { DOWN });
+            const int none = drawn(below);
+            check(none == 0, "nearly all the way in, nothing shows (%d px)", none);
+        }
+        {
+            // Bad destinations stop the level loading.
+            auto refusal = [](const nlohmann::json& data, const std::filesystem::path& file = {}) {
+                Game game;
+                try
+                {
+                    if (file.empty())
+                        Level level(data, &game);
+                    else
+                    {
+                        std::ofstream(file) << data.dump();
+                        Level level(file, &game);
+                    }
+                }
+                catch (const std::exception& error)
+                {
+                    return std::string(error.what());
+                }
+                return std::string();
+            };
+            auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+
+            nlohmann::json data = WarpWorld::area("main");
+            check(refusal(data).empty(), "the test area loads");
+            auto& objects = data["layers"][1]["objects"];
+            objects[2]["to"] = ":nowhere";
+            std::string message = refusal(data);
+            check(has(message, "nowhere") && has(message, "door 'd1'") && has(message, "200"), "a door to an entrance that isn't there is refused (\"%s\")", message.c_str());
+            objects[2]["to"] = ":d2";
+            objects[3]["name"] = "a";
+            message = refusal(data);
+            check(has(message, "same name"), "two entrances with one name are refused (\"%s\")", message.c_str());
+            objects[3]["name"] = "d2";
+            objects[4]["direction"] = "sideways";
+            message = refusal(data);
+            check(has(message, "sideways"), "a pipe with a made-up direction is refused (\"%s\")", message.c_str());
+            objects[4]["direction"] = "right";
+
+            // From files, the other area is checked too.
+            const std::filesystem::path folder = std::filesystem::temp_directory_path() / "smw_warp_test";
+            std::filesystem::remove_all(folder);
+            std::filesystem::create_directories(folder);
+            std::ofstream(folder / "bonus.json") << WarpWorld::area("bonus").dump();
+            check(refusal(data, folder / "main.json").empty(), "areas saved as files load");
+            objects[1]["to"] = "bonus:zzz";
+            message = refusal(data, folder / "main.json");
+            check(has(message, "bonus.json") && has(message, "zzz"), "a pipe to a missing entrance in another file is refused (\"%s\")", message.c_str());
+            objects[1]["to"] = "cellar:b";
+            message = refusal(data, folder / "main.json");
+            check(has(message, "cellar.json"), "so is a pipe to an area with no file (\"%s\")", message.c_str());
+
+            // And the game finds the other file by itself.
+            objects[1]["to"] = "bonus:b";
+            std::ofstream(folder / "main.json") << data.dump();
+            Game game;
+            auto level = std::make_unique<Level>(folder / "main.json", &game);
+            game.pendingWarp = "bonus:b";
+            const bool swapped = Level::followWarp(level);
+            check(swapped && level->name() == "bonus" && level->path == folder / "bonus.json" && level->player->travelling(),
+                "following a warp loads the area's file from the same folder");
+            std::filesystem::remove_all(folder);
+        }
+    }
+
+    // What the level editor's backend relies on: making a single object from
+    // its level data, the editor's view of an object, and dropping cached art.
+    void testEditorSupport()
+    {
+        Game game;
+        Level level(levelData(16, 16), &game);
+        auto* koopa = dynamic_cast<Koopa*>(level.place({ { "type", "koopa" }, { "x", 96 }, { "y", 96 }, { "color", "red" } }));
+        check(koopa && koopa->x == 96.0f && koopa->y == 96.0f && koopa->paletteRow() == 1,
+            "place() makes a waiting kind of object at once, with its fields");
+        check(level.place({ { "type", "nonsense" }, { "x", 0 }, { "y", 0 } }) == nullptr, "an unknown type makes nothing");
+        check(level.place({ { "type", "player_start" }, { "x", 40 }, { "y", 40 } }) == nullptr, "nor does player_start, which isn't an object");
+        bool refused = false;
+        try
+        {
+            level.place({ { "type", "koopa" }, { "x", 0 }, { "y", 0 }, { "color", "purple" } });
+        }
+        catch (const std::exception&)
+        {
+            refused = true;
+        }
+        check(refused, "a field value the type doesn't offer is refused");
+
+        // drawInEditor: the same as draw() unless overridden; the orbiting block adds its path.
+        auto drawn = [](GameObject& object, bool editor) {
+            sf::RenderTexture target({ 192, 192 });
+            target.clear(sf::Color::Transparent);
+            if (editor)
+                object.drawInEditor(target);
+            else
+                object.draw(target, 1.0f);
+            target.display();
+            const sf::Image image = target.getTexture().copyToImage();
+            int pixels = 0;
+            for (unsigned y = 0; y < image.getSize().y; ++y)
+                for (unsigned x = 0; x < image.getSize().x; ++x)
+                    pixels += image.getPixel({ x, y }).a > 0;
+            return pixels;
+        };
+        if (koopa)
+            check(drawn(*koopa, true) == drawn(*koopa, false) && drawn(*koopa, false) > 50, "a koopa looks the same in the editor as in the game");
+        GameObject* orbiting = level.place({ { "type", "sineqblock" }, { "x", 96 }, { "y", 96 } });
+        if (check(orbiting != nullptr, "place() makes an orbiting block"))
+            check(drawn(*orbiting, false) > 200 && drawn(*orbiting, true) > drawn(*orbiting, false) + 100,
+                "the orbiting block draws its path as well, in the editor only (%d px vs %d)", drawn(*orbiting, true), drawn(*orbiting, false));
+    }
+
+    // The editor drops cached art when files change on disk (only ever with
+    // nothing alive that was drawn from it): everything loads again afterwards.
+    void testForgettingArt()
+    {
+        Sprite::forgetAll();
+        Palette::clear();
+        Textures::clear();
+        Game game;
+        Level level(GetAssetDirectory("levels/test.json"), &game);
+        auto* koopa = dynamic_cast<Koopa*>(level.place({ { "type", "koopa" }, { "x", 96 }, { "y", 96 }, { "color", "blue" } }));
+        sf::RenderTexture target({ 192, 192 });
+        target.clear(sf::Color::Transparent);
+        if (check(koopa != nullptr, "objects can be made after the art was forgotten"))
+            koopa->draw(target, 1.0f);
+        target.display();
+        const sf::Image image = target.getTexture().copyToImage();
+        int blue = 0;
+        for (unsigned y = 0; y < image.getSize().y; ++y)
+            for (unsigned x = 0; x < image.getSize().x; ++x)
+            {
+                const sf::Color pixel = image.getPixel({ x, y });
+                blue += pixel.a > 0 && pixel.b > 200 && pixel.r < 100;
+            }
+        check(blue > 0, "and are drawn, palette and all (%d blue px)", blue);
+    }
+
     void testImageLayers()
     {
         Game game;
@@ -1836,13 +2359,21 @@ namespace
         check(baci && baci->hurry.file.empty() && baci->pitch == 1.1f, "baci_perugina: no hurry file, pitch 1.1");
         check(project.song("nope") == nullptr, "unknown song is nullptr");
 
-        // Every song's files open, and their loops fit inside them.
+        // Every song's files open, and their loops fit inside them. (The songs
+        // are built by resources/music/compose.py and aren't in the repository,
+        // so one that hasn't been built is skipped rather than failed.)
+        int notBuilt = 0;
         for (const auto& [name, song] : project.music)
         {
             for (const MusicInfo::Part* part : { &song.normal, &song.hurry })
             {
                 if (part->file.empty())
                     continue;
+                if (!std::filesystem::exists(GetAssetDirectory(part->file)))
+                {
+                    ++notBuilt;
+                    continue;
+                }
                 sf::Music music;
                 if (!check(music.openFromFile(GetAssetDirectory(part->file)), "%s: open %s", name.c_str(),
                         part->file.c_str()))
@@ -1852,6 +2383,8 @@ namespace
                     "%s: loop [%g, %g] inside the %gs file", part->file.c_str(), part->loopStart, part->loopEnd, duration);
             }
         }
+        if (notBuilt > 0)
+            std::printf("    (%d music files aren't built, skipped)\n", notBuilt);
 
         Game game;
         nlohmann::json data = levelData(4, 3);
@@ -1948,6 +2481,7 @@ namespace
 std::vector<test::TestCase> test::levelTests()
 {
     return {
+        { "forgetting_art", testForgettingArt },
         { "tile_transform", testTileTransform },
         { "tile_orientation_rendering", testTileOrientationRendering },
         { "tile_collision", testTileCollision },
@@ -1966,6 +2500,9 @@ std::vector<test::TestCase> test::levelTests()
         { "combos", testCombos },
         { "koopa_shells", testKoopaShells },
         { "blue_block", testBlueBlock },
+        { "object_fields", testObjectFields },
+        { "pipes_and_doors", testWarps },
+        { "editor_support", testEditorSupport },
         { "image_layers", testImageLayers },
         { "music_and_time", testMusicAndTime },
     };

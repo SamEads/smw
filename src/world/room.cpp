@@ -100,34 +100,71 @@ void Room::carryOverFrom(const Room& previous)
     followingDown = previous.followingDown;
 }
 
+void Room::continueFrom(const Room& previous)
+{
+    timeLimit = previous.timeLimit;
+    levelTime = previous.levelTime;
+    timerDecrementer = previous.timerDecrementer;
+    qblockAnimationFrame = previous.qblockAnimationFrame;
+}
+
+void Room::snapCamera()
+{
+    if (!player)
+        return;
+    // Where the camera sits once it has followed the player down to a floor.
+    internalCamY = player->y - 32.0f;
+    destinationY = internalCamY;
+    followingDown = false;
+    camSwinging = false;
+    prevCamLead = camLead;
+    camX = MathHelper::clamp(std::floor(player->x) - camLead - std::floor(GAME_WIDTH / 2.0f), 0, width - GAME_WIDTH);
+    camY = std::floor(MathHelper::clamp(internalCamY - std::floor(GAME_HEIGHT / 2.0f), 0, height - GAME_HEIGHT));
+    prevCamX = camX;
+    prevCamY = camY;
+}
+
 void Room::step()
 {
     prevCamX = camX;
     prevCamY = camY;
-    qblockAnimationFrame += 0.125f;
-    if (qblockAnimationFrame >= 4.0f)
-        qblockAnimationFrame -= 4.0f;
-
-    if (timeLimit > 0 && --timerDecrementer == 0)
+    // While the player is on their way through a pipe or door, everything
+    // else waits: the clock, the enemies, the blocks.
+    const bool waiting = player && player->travelling();
+    if (!waiting)
     {
-        timerDecrementer = 45;
-        if (levelTime > 0)
-            levelTime--;
+        qblockAnimationFrame += 0.125f;
+        if (qblockAnimationFrame >= 4.0f)
+            qblockAnimationFrame -= 4.0f;
+
+        if (timeLimit > 0 && --timerDecrementer == 0)
+        {
+            timerDecrementer = 45;
+            if (levelTime > 0)
+                levelTime--;
+        }
+        updateSpawns();
     }
-    updateSpawns();
     for (auto& o : objects)
     {
         o->xPrevious = o->x;
         o->yPrevious = o->y;
     }
     stepping = true;
-    for (auto& o : objects)
+    if (waiting)
     {
-        o->step();   
+        player->step();
     }
-    for (auto& o : objects)
+    else
     {
-        o->postStep();
+        for (auto& o : objects)
+        {
+            o->step();
+        }
+        for (auto& o : objects)
+        {
+            o->postStep();
+        }
     }
     stepping = false;
     for (auto& o : queuedAdd)
@@ -232,8 +269,8 @@ void Room::step()
         }
     }
 
-    camX = MathHelper::clamp((float)(playerPixel - camLead) - std::floorf(GAME_WIDTH / 2.0f), 0, width - GAME_WIDTH);
-    camY = std::floor(MathHelper::clamp(internalCamY - std::floorf(GAME_HEIGHT / 2.0f), 0, height - GAME_HEIGHT));
+    camX = MathHelper::clamp((float)(playerPixel - camLead) - std::floor(GAME_WIDTH / 2.0f), 0, width - GAME_WIDTH);
+    camY = std::floor(MathHelper::clamp(internalCamY - std::floor(GAME_HEIGHT / 2.0f), 0, height - GAME_HEIGHT));
 }
 
 sf::Vector2f Room::getRenderCamera(float interp) const
@@ -245,7 +282,7 @@ sf::Vector2f Room::getRenderCamera(float interp) const
         // his on-screen x moves monotonically from one whole pixel to the next.
         float playerX = MathHelper::pixelLerp(player->xPrevious, player->x, interp);
         float lead = MathHelper::pixelLerp((float)prevCamLead, (float)camLead, interp);
-        x = MathHelper::clamp(playerX - lead - std::floorf(GAME_WIDTH / 2.0f), 0, width - GAME_WIDTH);
+        x = MathHelper::clamp(playerX - lead - std::floor(GAME_WIDTH / 2.0f), 0, width - GAME_WIDTH);
     }
     return { x, MathHelper::pixelLerp(prevCamY, camY, interp) };
 }
@@ -310,6 +347,13 @@ void Room::draw(sf::RenderTarget &target, float interp)
     sf::View hudView(sf::FloatRect{ { 0, 0 }, { (float)GAME_WIDTH, (float)GAME_HEIGHT } });
     target.setView(hudView);
 
+    if (fade > 0.0f)
+    {
+        sf::RectangleShape dark({ GAME_WIDTH, GAME_HEIGHT });
+        dark.setFillColor(sf::Color(0, 0, 0, static_cast<std::uint8_t>(MathHelper::clamp(fade, 0.0f, 1.0f) * 255.0f)));
+        target.draw(dark);
+    }
+
     // sf::Sprite hudtemp(Textures::get("sprites/hudtemp.png"));
     // hudtemp.setColor({ 255, 255, 255, 100 });
     // hudtemp.setPosition({ 16, 9 });
@@ -325,26 +369,26 @@ void Room::draw(sf::RenderTarget &target, float interp)
     const Game::CharacterData* characterData = game ?
         &game->dataFor(game->playerCharacter) : nullptr;
 
-    float yAnchor = std::floorf(GAME_HEIGHT / 28.0f);
+    float yAnchor = std::floor(GAME_HEIGHT / 28.0f);
     if (GAME_HEIGHT < 200)
     {
-        yAnchor = std::floorf(GAME_HEIGHT / 48.0f);
+        yAnchor = std::floor(GAME_HEIGHT / 48.0f);
     }
 
     reserveSpr.setPosition({ (GAME_WIDTH / 2) - 14, yAnchor });
     target.draw(reserveSpr);
 
-    float leftWeight = std::floorf(GAME_WIDTH / 4.0f) - 48;
+    float leftWeight = std::floor(GAME_WIDTH / 4.0f) - 48;
     characterSpr.setPosition({ leftWeight, yAnchor + 5 });
     target.draw(characterSpr);
     Font::SMALL.draw("x", target, leftWeight + 8, yAnchor + 14);
     Font::SMALL.draw(std::to_string(characterData ? characterData->lives : 5), target, leftWeight + 32, yAnchor + 14,
         sf::Color::White, Font::Alignment::RIGHT);
 
-    float tapeWeight = std::floorf(GAME_WIDTH / 2.0f) - std::floorf(GAME_WIDTH / 6.0f) + 6;
+    float tapeWeight = std::floor(GAME_WIDTH / 2.0f) - std::floor(GAME_WIDTH / 6.0f) + 6;
     if (GAME_WIDTH < 256)
     {
-        tapeWeight = std::floorf(GAME_WIDTH / 2.0f) - std::floorf(GAME_WIDTH / 5.7f);
+        tapeWeight = std::floor(GAME_WIDTH / 2.0f) - std::floor(GAME_WIDTH / 5.7f);
     }
     tapePtsSprite.setPosition({ tapeWeight - 20, yAnchor + 14 });
     Font::SMALL.draw("x", target, tapeWeight + 8 - 20, yAnchor + 14);
@@ -352,12 +396,12 @@ void Room::draw(sf::RenderTarget &target, float interp)
     Font::POINTS.draw(std::to_string(characterData ? characterData->tapeScore : 0), target, tapeWeight + 20, yAnchor + 5,
         sf::Color::White, Font::Alignment::RIGHT);
     
-    float timerWeight = std::floorf(GAME_WIDTH / 2.0f) + std::floorf(GAME_WIDTH / 5.0f) - 25;
+    float timerWeight = std::floor(GAME_WIDTH / 2.0f) + std::floor(GAME_WIDTH / 5.0f) - 25;
     if (GAME_WIDTH < 256)
     {
         float timerSpriteSize = timeSpr.getTexture().getSize().x;
         float szHalfTimer = timerSpriteSize / 2.0f;
-        timerWeight = std::floorf(GAME_WIDTH / 2.0f) + std::floorf(GAME_WIDTH / 5.7f) - szHalfTimer;
+        timerWeight = std::floor(GAME_WIDTH / 2.0f) + std::floor(GAME_WIDTH / 5.7f) - szHalfTimer;
     }
     if (timeLimit > 0)
     {

@@ -3,6 +3,11 @@
 
 std::unordered_map<std::string, std::unique_ptr<sf::Texture>> Textures::textures;
 
+void Textures::clear()
+{
+    textures.clear();
+}
+
 sf::Texture &Textures::get(const std::string& res)
 {
     auto it = textures.find(res);

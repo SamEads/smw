@@ -43,14 +43,6 @@ struct TilesetInfo
     std::string texturePath(const std::string& theme) const;
 };
 
-// What the editor needs to draw an object; the game only uses the type name.
-struct ObjectInfo
-{
-    std::string sprite;    // asset-relative image (a strip's first frame is used)
-    sf::Vector2f origin;   // the pixel of the image placed at the object's (x, y)
-    sf::Vector2f size;     // frame size in the image; 0 = the whole image / one strip frame
-};
-
 // A song. It plays `file` once up to loop.end, then repeats loop.start..loop.end
 // (end 0 = the end of the file). When the level's time runs low the game
 // switches to `hurry` (its own file and loop), or, if there is none, plays the
@@ -71,14 +63,13 @@ struct MusicInfo
     float pitch = 1.0f;
 };
 
-// assets/project.json: the tilesets, themes, tile behaviors and object types
-// shared by the game and the level editor. See docs/level-format.md.
+// assets/project.json: the tilesets, themes, tile behaviors and songs shared
+// by the game and the level editor. (Object types are in world/objects.h.) See docs/level-format.md.
 class Project
 {
 public:
     int tileSize = 16;
     std::unordered_map<std::string, TilesetInfo> tilesets;
-    std::unordered_map<std::string, ObjectInfo> objects;
     std::unordered_map<std::string, MusicInfo> music;
 
 public:

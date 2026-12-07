@@ -1,7 +1,7 @@
 // Draws the level view: background, tile layers and objects in depth order
 // (like the game: higher depth is further back), then the editor overlays.
 
-import { image, ready } from "./project.js";
+import { image, objectPreview, ready } from "./project.js";
 import { ORIENTATION, isEmpty, orientationMatrix, tileIndex } from "./tiles.js";
 
 const CHUNK = 16; // tiles per cached chunk side
@@ -161,7 +161,7 @@ export class Renderer {
           order: li + i / 100000,
           draw: () => {
             if (dim) ctx.globalAlpha = 0.3;
-            this.drawObject(object, world, editor.selectedObject === object);
+            this.drawObject(object, world, editor.selectedObjects.includes(object));
           },
         }),
       );
@@ -234,15 +234,21 @@ export class Renderer {
 
   drawObject(object, world, selected) {
     const ctx = this.ctx;
-    const sprite = this.editor.project.objectSprite(object.type);
+    const project = this.editor.project;
+    // The game's own picture of it.
+    const preview = objectPreview(object);
     world();
     const box = this.objectBounds(object);
-    if (sprite && ready(sprite.img)) {
-      ctx.drawImage(sprite.img, sprite.sx, sprite.sy, sprite.w, sprite.h, object.x - sprite.ox, object.y - sprite.oy, sprite.w, sprite.h);
-    } else {
+    if (preview) {
+      ctx.drawImage(preview.img, object.x - preview.ox, object.y - preview.oy);
+    } else if (project.objectZone(object.type)) {
+      this.drawZone(object, box);
+    } else if (!project.objectTypes().includes(object.type)) {
+      // A type the game doesn't have.
       ctx.fillStyle = "rgba(255,0,255,0.6)";
       ctx.fillRect(box.x, box.y, box.w, box.h);
     }
+    // (Otherwise its picture is on its way.)
     if (selected) {
       ctx.lineWidth = 2 / this.scale;
       ctx.strokeStyle = "#ffd84a";
@@ -250,45 +256,125 @@ export class Renderer {
     }
   }
 
-  // World-space box an object occupies (for picking and outlines).
-  objectBounds(object) {
-    const sprite = this.editor.project.objectSprite(object.type);
-    if (!sprite) return { x: object.x, y: object.y, w: 16, h: 16 };
-    return { x: object.x - sprite.ox, y: object.y - sprite.oy, w: sprite.w, h: sprite.h };
+  // A zone (a pipe mouth, a door): its area, an arrow for the way in if it
+  // has a direction, its name inside and where it leads underneath.
+  drawZone(object, box) {
+    const ctx = this.ctx;
+    const project = this.editor.project;
+    const S = this.scale;
+    ctx.fillStyle = "rgba(60, 200, 230, 0.28)";
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.lineWidth = 1 / S;
+    ctx.strokeStyle = "rgba(20, 110, 140, 0.95)";
+    ctx.strokeRect(box.x + 0.5 / S, box.y + 0.5 / S, box.w - 1 / S, box.h - 1 / S);
+
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    const direction = project.objectValue(object, "direction");
+    const turn = { down: 0, left: Math.PI / 2, up: Math.PI, right: -Math.PI / 2 }[direction];
+    if (turn !== undefined) {
+      // Drawn pointing down, then turned.
+      const r = Math.min(box.w, box.h) / 2 - 4;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(turn);
+      ctx.fillStyle = "rgba(20, 110, 140, 0.9)";
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.3, -r);
+      ctx.lineTo(r * 0.3, -r);
+      ctx.lineTo(r * 0.3, 0);
+      ctx.lineTo(r * 0.8, 0);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-r * 0.8, 0);
+      ctx.lineTo(-r * 0.3, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Text stays the same size on screen, whatever the zoom.
+    const px = 11 / S;
+    ctx.font = `600 ${px}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    const label = (text, y, color) => {
+      ctx.lineWidth = 3 / S;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.strokeText(text, cx, y);
+      ctx.fillStyle = color;
+      ctx.fillText(text, cx, y);
+    };
+    const name = project.objectValue(object, "name");
+    const to = project.objectValue(object, "to");
+    ctx.textBaseline = "middle";
+    label(name || object.type, cy, name ? "#0b3c4c" : "rgba(11, 60, 76, 0.6)");
+    if (to) {
+      ctx.textBaseline = "top";
+      label(`→ ${to}`, box.y + box.h + 2 / S, "#0b3c4c");
+    }
+    ctx.textAlign = "start";
+    ctx.textBaseline = "alphabetic";
   }
 
+  // World-space box an object occupies (for picking and outlines).
+  objectBounds(object) {
+    const preview = objectPreview(object);
+    if (preview) return { x: object.x + preview.body.x, y: object.y + preview.body.y, w: preview.body.w, h: preview.body.h };
+    const zone = this.editor.project.objectZone(object.type);
+    if (zone) return { x: object.x, y: object.y, w: zone.w, h: zone.h };
+    return { x: object.x, y: object.y, w: 16, h: 16 };
+  }
+
+  // Three weights of line: screen edges (256 x 224 px, 16 x 14 tiles), the
+  // grid size chosen in the top bar, and, when that's finer than a tile, the
+  // tiles themselves a little brighter. Lines closer than 6 px on screen are skipped.
   drawGrid(visible, S, ox, oy, W, H) {
     const ctx = this.ctx;
     const size = this.editor.project.tileSize;
+    const grid = this.editor.options.snap;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const x0 = Math.max(0, visible.x0);
     const x1 = Math.min(W, visible.x1);
     const y0 = Math.max(0, visible.y0);
     const y1 = Math.min(H, visible.y1);
-    const fine = size * S >= 6;
-    const strokeSet = (isMajor) => {
-      // Major lines mark screen edges: 256 x 224, 16 x 14 tiles.
-      ctx.lineWidth = 1;
-      // "difference" keeps lines visible on light and dark backgrounds alike.
-      ctx.globalCompositeOperation = "difference";
-      ctx.strokeStyle = isMajor ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.16)";
+    ctx.lineWidth = 1;
+    // "difference" keeps lines visible on light and dark backgrounds alike.
+    ctx.globalCompositeOperation = "difference";
+    // `covered(v, screen)`: a heavier line is already drawn at v.
+    const strokeSet = (spacing, alpha, covered) => {
+      if (spacing * S < 6) return;
+      ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
       ctx.beginPath();
-      for (let v = Math.ceil(x0 / size) * size; v <= x1; v += size) {
-        if ((v % 256 === 0) !== isMajor || (!fine && !isMajor)) continue;
+      for (let v = Math.ceil(x0 / spacing) * spacing; v <= x1; v += spacing) {
+        if (covered(v, 256)) continue;
         const sx = Math.round(ox + v * S) + 0.5;
         ctx.moveTo(sx, oy + y0 * S);
         ctx.lineTo(sx, oy + y1 * S);
       }
-      for (let v = Math.ceil(y0 / size) * size; v <= y1; v += size) {
-        if ((v % 224 === 0) !== isMajor || (!fine && !isMajor)) continue;
+      for (let v = Math.ceil(y0 / spacing) * spacing; v <= y1; v += spacing) {
+        if (covered(v, 224)) continue;
         const sy = Math.round(oy + v * S) + 0.5;
         ctx.moveTo(ox + x0 * S, sy);
         ctx.lineTo(ox + x1 * S, sy);
       }
       ctx.stroke();
     };
-    strokeSet(false);
-    strokeSet(true);
+    const coarse = Math.max(grid, size);
+    if (grid < size) strokeSet(grid, 0.08, (v) => v % size === 0);
+    strokeSet(coarse, 0.16, (v, screen) => v % screen === 0);
+    // Screen edges always show, whatever the zoom.
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.beginPath();
+    for (let v = Math.ceil(x0 / 256) * 256; v <= x1; v += 256) {
+      const sx = Math.round(ox + v * S) + 0.5;
+      ctx.moveTo(sx, oy + y0 * S);
+      ctx.lineTo(sx, oy + y1 * S);
+    }
+    for (let v = Math.ceil(y0 / 224) * 224; v <= y1; v += 224) {
+      const sy = Math.round(oy + v * S) + 0.5;
+      ctx.moveTo(ox + x0 * S, sy);
+      ctx.lineTo(ox + x1 * S, sy);
+    }
+    ctx.stroke();
     ctx.globalCompositeOperation = "source-over";
   }
 

@@ -191,6 +191,12 @@ void Enemy::remove()
     room->queueFree(this);
 }
 
+void Enemy::setPalette(const Palette* palette, int row)
+{
+    sprite.palette = palette;
+    sprite.paletteRow = row;
+}
+
 void Enemy::draw(sf::RenderTarget& target, float interp)
 {
     if (removed)

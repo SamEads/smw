@@ -39,6 +39,12 @@ public:
     void draw(sf::RenderTarget& target, float interp) override;
     ObjectCategory getCategory() const override { return ObjectCategory::ITEM; }
 
+    // Draws it in a row of a palette (see render/palette.h): how an object's
+    // colour field reaches its sprite. Whatever it turns into keeps both.
+    void setPalette(const Palette* palette, int row);
+    const Palette* palette() const { return sprite.palette; }
+    int paletteRow() const { return sprite.paletteRow; }
+
     HoldableTraits traits;
     bool held = false;
     // Kicked or thrown and still going, as opposed to resting, falling or

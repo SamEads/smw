@@ -61,6 +61,8 @@ public:
     std::string music;
 
     sf::Color bgColor;
+    // How dark the view is, 0 to 1 (going through a pipe or door).
+    float fade = 0.0f;
     Game* game;
     float qblockAnimationFrame = 0.0f;
 
@@ -75,6 +77,12 @@ public:
     // the timer from the room this one replaces, so editing a level doesn't
     // send you back to the start.
     void carryOverFrom(const Room& previous);
+    // The player came here from `previous` through a pipe or door: the clock
+    // keeps running from where it was, whatever this area's own time says.
+    void continueFrom(const Room& previous);
+    // Puts the camera where it rests for the player's position, at once (no
+    // scrolling there): for arriving somewhere new.
+    void snapCamera();
     std::vector<const Solid*> queryCollisions(const sf::FloatRect& area) const;
     std::vector<GameObject*> queryObjects(const sf::FloatRect& area,
         const GameObject* ignore = nullptr) const;

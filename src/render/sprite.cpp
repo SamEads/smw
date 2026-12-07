@@ -8,6 +8,7 @@
 
 #include "sprite.h"
 #include "assets.h"
+#include "palette.h"
 #include "textures.h"
 
 namespace
@@ -27,9 +28,20 @@ namespace
     }
 }
 
+std::unordered_map<std::string, std::shared_ptr<const Sprite::Definition>>& Sprite::definitions()
+{
+    static std::unordered_map<std::string, std::shared_ptr<const Definition>> loaded;
+    return loaded;
+}
+
+void Sprite::forgetAll()
+{
+    definitions().clear();
+}
+
 void Sprite::load(const std::filesystem::path& path)
 {
-    static std::unordered_map<std::string, std::shared_ptr<const Definition>> definitions;
+    auto& definitions = Sprite::definitions();
 
     const std::string key = path.lexically_normal().generic_string();
     auto found = definitions.find(key);
@@ -110,7 +122,10 @@ void Sprite::draw(sf::RenderTarget& target, float x, float y)
     sprite->setPosition({ x, y });
     sprite->setOrigin(origin);
     sprite->setScale({ (flipX) ? -1.0f : 1.0f, (flipY) ? -1.0f : 1.0f });
-    target.draw(*sprite.get());
+    if (palette)
+        palette->draw(target, *sprite, paletteRow);
+    else
+        target.draw(*sprite);
 }
 
 void Sprite::play(const std::string& anim)

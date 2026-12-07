@@ -215,42 +215,6 @@
       }
     }
   },
-  "objects": {
-    "player_start": {
-      "sprite": "sprites/mario_small/idle.png",
-      "origin": [16, 32]
-    },
-    "qblock": {
-      "sprite": "sprites/qblock.png",
-      "origin": [0, 0],
-      "size": [16, 16]
-    },
-    "sineqblock": {
-      "sprite": "sprites/qblock.png",
-      "origin": [0, 0],
-      "size": [16, 16]
-    },
-    "blue_block": {
-      "sprite": "sprites/blue_block_strip4.png",
-      "origin": [0, 0],
-      "size": [16, 16]
-    },
-    "beach_koopa": {
-      "sprite": "sprites/beach_koopa/walk_strip2.png",
-      "origin": [8, 16],
-      "size": [16, 16]
-    },
-    "koopa": {
-      "sprite": "sprites/koopa/walk_strip2.png",
-      "origin": [8, 32],
-      "size": [16, 32]
-    },
-    "shell": {
-      "sprite": "sprites/shell_green/spin_strip4.png",
-      "origin": [8, 16],
-      "size": [16, 16]
-    }
-  },
   "music": {
     "overworld": {
       "file": "music/overworld.ogg",

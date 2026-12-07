@@ -90,8 +90,10 @@ void Shell::tendOccupant()
 
 void Shell::becomeKoopa()
 {
+    // Whoever climbed in, the koopa that walks off is the shell's colour.
     Koopa* koopa = room->create<Koopa>(room, x, y);
     koopa->depth = restingDepth();
+    koopa->setPalette(palette(), paletteRow());
     koopa->direction = room->player && room->player->x > x ? 1 : -1;
     koopa->ignorePlayer(KOOPA_GRACE_FRAMES);
     room->handOff(this, koopa);

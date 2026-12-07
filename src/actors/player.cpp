@@ -8,6 +8,7 @@
 #include "sound.h"
 #include "skidsmoke.h"
 #include "mathhelper.h"
+#include "palette.h"
 
 #include <algorithm>
 #include <cmath>
@@ -72,8 +73,60 @@ Player::Player(Room *room, const Game& game) : PhysicsEntity(room)
     collider = sf::FloatRect({ -4.0f, -14.0f }, { 8.0f, 14.0f });
 }
 #include <iostream>
+void Player::travel(const Travel& leg)
+{
+    travelLeg = leg;
+    travelFrames = leg.frames;
+    hspd = vspd = 0.0f;
+    p_meter = 0.0f;
+    direction = 0;
+    jumping = spinJumping = jumpingWithFullPMeter = false;
+    ducking = lookingUp = sliding = false;
+    kicking = pickingUp = false;
+    if (leg.facing != 0)
+        facingDirection = leg.facing;
+    sprite.play(leg.animation);
+    sprite.frame = 0.0f;
+    sprite.flipX = facingDirection < 0;
+    if (leg.fade == Travel::Fade::In)
+        room->fade = 1.0f;
+}
+
+void Player::stepTravel()
+{
+    // How long the screen takes to go dark, or come back.
+    constexpr int FADE_FRAMES = 8;
+    constexpr float WALK_ANIMATION = 0.15f;
+
+    x += travelLeg.dx;
+    y += travelLeg.dy;
+    if (travelLeg.dx != 0.0f)
+        sprite.frame += WALK_ANIMATION;
+    --travelFrames;
+
+    const int elapsed = travelLeg.frames - travelFrames;
+    if (travelLeg.fade == Travel::Fade::Out)
+        room->fade = MathHelper::clamp(1.0f - travelFrames / static_cast<float>(FADE_FRAMES), 0.0f, 1.0f);
+    else if (travelLeg.fade == Travel::Fade::In)
+        room->fade = MathHelper::clamp(1.0f - elapsed / static_cast<float>(FADE_FRAMES), 0.0f, 1.0f);
+
+    if (travelFrames > 0)
+        return;
+    if (!travelLeg.then.empty() && room->game)
+        room->game->pendingWarp = travelLeg.then;
+    else
+        room->fade = 0.0f;
+    travelLeg.visible = {};
+}
+
 void Player::step()
 {
+    if (travelling())
+    {
+        stepTravel();
+        return;
+    }
+
     // Enemies step before the player; by now they've all checked this frame.
     jumpedOnEnemyThisFrame = false;
     if (flashCounter > 0.0f)
@@ -132,6 +185,8 @@ void Player::step()
 
 void Player::postStep()
 {
+    if (travelling())
+        return;
     if (!held && runButtonHeld())
         pickUp();
     if (!held)
@@ -179,6 +234,9 @@ void Player::setCharacter(PlayerCharacter newCharacter)
     const char* characterName = character == PlayerCharacter::MARIO ? "mario" : "luigi";
     sprite.load(std::string("sprites/") + characterName + "_small");
     sprite.setOrigin(16.0f, 32.0f);
+    // Fire and star colours: sprites/palettes/<name>_small.png, row 1 fire,
+    // rows 2-9 star. Set sprite.paletteRow to use them.
+    sprite.palette = &Palette::get(std::string("sprites/palettes/") + characterName + "_small.png");
 }
 
 void Player::draw(sf::RenderTarget &target, float interp)
@@ -188,6 +246,26 @@ void Player::draw(sf::RenderTarget &target, float interp)
     // Flicker while invincible after a hit.
     if (invincible() && static_cast<int>(flashCounter) / 2 % 2 == 0)
         return;
+
+    // Part-way into a pipe: only what's outside the mouth shows.
+    const sf::FloatRect& visible = travelLeg.visible;
+    if (visible.size.x > 0.0f && visible.size.y > 0.0f)
+    {
+        const sf::View view = target.getView();
+        const sf::Vector2f size(target.getSize());
+        const sf::Vector2f a(target.mapCoordsToPixel(visible.position, view));
+        const sf::Vector2f b(target.mapCoordsToPixel(visible.position + visible.size, view));
+        const float left = MathHelper::clamp(a.x / size.x, 0.0f, 1.0f), right = MathHelper::clamp(b.x / size.x, 0.0f, 1.0f);
+        const float top = MathHelper::clamp(a.y / size.y, 0.0f, 1.0f), bottom = MathHelper::clamp(b.y / size.y, 0.0f, 1.0f);
+        if (right <= left || bottom <= top)
+            return;
+        sf::View clipped = view;
+        clipped.setScissor({ { left, top }, { right - left, bottom - top } });
+        target.setView(clipped);
+        sprite.draw(target, xx, yy + 1.0f);
+        target.setView(view);
+        return;
+    }
     sprite.draw(target, xx, yy + 1.0f);
 }
 
@@ -636,9 +714,9 @@ void Player::handleJumping()
 		// AudioManager.play_sfx(AudioManager.SoundEffect.JUMP);
     }
 
-    if (!spinJumping && std::fabsf(hspd) >= P_METER_START_SPEED)
+    if (!spinJumping && std::fabs(hspd) >= P_METER_START_SPEED)
     {
-        altScuttleTimer = std::floorf(std::fabsf(hspd) * 4.0f);
+        altScuttleTimer = std::floor(std::fabs(hspd) * 4.0f);
         leaveGroundSpeed = hspd;
     }
 		
@@ -772,7 +850,7 @@ void Player::handleFloorAnimations()
     float mult = (isPMeterFull()) ? 0.2f : 0.15f;
     if (altScuttleTimer > 0)
     {
-        sprite.frame += MathHelper::max(0.125f, MathHelper::max(std::fabsf(hspd), std::fabsf(leaveGroundSpeed)) * mult);
+        sprite.frame += MathHelper::max(0.125f, MathHelper::max(std::fabs(hspd), std::fabs(leaveGroundSpeed)) * mult);
     }
     else if (walkingAgainstWall)
     {

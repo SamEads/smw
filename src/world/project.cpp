@@ -173,18 +173,6 @@ Project Project::parse(const nlohmann::json& data)
         project.tilesets.emplace(name, std::move(tileset));
     }
 
-    const nlohmann::json objects = data.value("objects", nlohmann::json::object());
-    for (const auto& [name, objectData] : objects.items())
-    {
-        ObjectInfo object;
-        object.sprite = objectData.value("sprite", "");
-        if (objectData.contains("origin"))
-            object.origin = { objectData["origin"].at(0).get<float>(), objectData["origin"].at(1).get<float>() };
-        if (objectData.contains("size"))
-            object.size = { objectData["size"].at(0).get<float>(), objectData["size"].at(1).get<float>() };
-        project.objects.emplace(name, std::move(object));
-    }
-
     const nlohmann::json music = data.value("music", nlohmann::json::object());
     for (const auto& [name, songData] : music.items())
     {

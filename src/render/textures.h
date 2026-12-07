@@ -11,4 +11,7 @@ private:
 
 public:
     static sf::Texture& get(const std::string& res);
+    // Forgets every texture, so changed files are read again. Only when
+    // nothing drawn from them is still alive (the editor, between previews).
+    static void clear();
 };
