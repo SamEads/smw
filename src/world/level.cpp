@@ -11,6 +11,7 @@
 #include "beachkoopa.h"
 #include "blueblock.h"
 #include "koopa.h"
+#include "palette.h"
 #include "player.h"
 #include "project.h"
 #include "qblock.h"
@@ -51,6 +52,18 @@ namespace
         bool spawns = false;
     };
 
+    // Dresses an object in the palette row its "color" field picks (the
+    // field, its options and its palette are in project.json). Without such a
+    // field it keeps the colours it's painted in.
+    template <typename T>
+    T* colored(T* object, const char* type, const nlohmann::json& data)
+    {
+        const ObjectField* field = Project::get().field(type, "color");
+        if (field && !field->palette.empty())
+            object->setPalette(&Palette::get(field->palette), field->optionOf(data));
+        return object;
+    }
+
     const std::unordered_map<std::string, ObjectType>& objectTypes()
     {
         static const std::unordered_map<std::string, ObjectType> types = {
@@ -66,12 +79,12 @@ namespace
             // (Placed by its top-left corner, like the other blocks.)
             { "blue_block", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
                 { return room.create<BlueBlock>(&room, x + 8.0f, y + 16.0f); } } },
-            { "beach_koopa", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<BeachKoopa>(&room, x, y); }, true } },
-            { "koopa", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<Koopa>(&room, x, y); }, true } },
-            { "shell", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<Shell>(&room, x, y); }, true } },
+            { "beach_koopa", { [](Room& room, const nlohmann::json& data, float x, float y) -> GameObject*
+                { return colored(room.create<BeachKoopa>(&room, x, y), "beach_koopa", data); }, true } },
+            { "koopa", { [](Room& room, const nlohmann::json& data, float x, float y) -> GameObject*
+                { return colored(room.create<Koopa>(&room, x, y), "koopa", data); }, true } },
+            { "shell", { [](Room& room, const nlohmann::json& data, float x, float y) -> GameObject*
+                { return colored(room.create<Shell>(&room, x, y), "shell", data); }, true } },
         };
         return types;
     }
@@ -150,6 +163,8 @@ void Level::load(const nlohmann::json& data)
                     std::cerr << "Level: unknown object type '" << type << "', skipped\n";
                     continue;
                 }
+                // A value its type doesn't offer stops the load here, not when it spawns.
+                Project::get().checkObject(objectData);
                 hasPlayerStart = hasPlayerStart || type == "player_start";
                 const float x = objectData.at("x").get<float>();
                 const float y = objectData.at("y").get<float>();

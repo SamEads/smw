@@ -786,7 +786,30 @@ export class UI {
       this.refreshInspector();
     };
     const { type, x, y, depth, ...rest } = object;
+    // The type's own fields get a control each; anything else stays in the box below.
+    const fields = editor.project.objectFields(type);
+    for (const field of fields) delete rest[field.name];
     const restText = Object.keys(rest).length ? JSON.stringify(rest, null, 2) : "";
+    // Only a value that differs from the default is written to the level.
+    const setField = (field, value) =>
+      change((o) => {
+        if (value === field.default || value === "" || value === null) delete o[field.name];
+        else o[field.name] = value;
+      });
+    const fieldControl = (field) => {
+      const value = object[field.name] ?? field.default;
+      if (field.options)
+        return h(
+          "select",
+          { onchange: (e) => setField(field, e.target.value) },
+          // (A value the type no longer offers still shows, so it can be changed.)
+          ...[...new Set([...field.options, value])].map((option) => h("option", { value: option, selected: option === value }, option)),
+        );
+      if (typeof field.default === "boolean") return h("input", { type: "checkbox", checked: !!value, onchange: (e) => setField(field, e.target.checked) });
+      if (typeof field.default === "number")
+        return h("input", { type: "number", value: value ?? "", onchange: (e) => setField(field, e.target.value === "" ? null : Number(e.target.value)) });
+      return h("input", { type: "text", value: value ?? "", onchange: (e) => setField(field, e.target.value) });
+    };
     box.append(
       h("h2", {}, "Object"),
       h(
@@ -833,10 +856,13 @@ export class UI {
           },
         ),
       ),
+      ...fields.map((field) =>
+        typeof field.default === "boolean" && !field.options ? h("label", { class: "check" }, fieldControl(field), field.name) : h("label", {}, field.name, fieldControl(field)),
+      ),
       h(
         "label",
         {},
-        "Properties",
+        "Other properties (JSON)",
         h("textarea", {
           rows: 4,
           value: restText,
@@ -850,7 +876,8 @@ export class UI {
               return;
             }
             change((o) => {
-              for (const key of Object.keys(o)) if (!["type", "x", "y", "depth"].includes(key)) delete o[key];
+              const kept = ["type", "x", "y", "depth", ...fields.map((field) => field.name)];
+              for (const key of Object.keys(o)) if (!kept.includes(key)) delete o[key];
               Object.assign(o, parsed);
             });
           },

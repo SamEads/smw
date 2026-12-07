@@ -64,7 +64,31 @@ A surface line can't be vertical. Behaviors describe the tile as drawn in the PN
 
 `music` lists the songs a level can name. A song plays from the start of `file`, then repeats from `loop[0]` to `loop[1]` (seconds). Without `loop[1]` it repeats until the end of the file; without `loop` the whole file repeats. When a level's time drops below 100 the music stops, the hurry-up jingle plays, and then `hurry` starts. It has its own file and loop, in the same format. A song without `hurry` plays its normal file 1.25× faster instead. `volume` (0–1, default 0.9) and `pitch` (default 1) are optional.
 
-`objects` lists the object types a level can place. The game only uses the names. `sprite`, `origin` (the image pixel placed at the object's x,y) and `size` (the frame size, for multi-frame images) tell the editor how to draw each type.
+`objects` lists the object types a level can place. The game uses the names and the fields (below). `sprite`, `origin` (the image pixel placed at the object's x,y) and `size` (the frame size, for multi-frame images) tell the editor how to draw each type.
+
+An object type can also declare `fields`: settings each placed object of that type can have. The editor shows a control for each one when an object is selected.
+
+```json
+"koopa": {
+  "sprite": "sprites/koopa/walk_strip2.png",
+  "origin": [8, 32],
+  "fields": {
+    "color": {
+      "options": ["green", "red", "blue", "yellow"],
+      "default": "green",
+      "palette": "sprites/palettes/koopa.png"
+    }
+  }
+}
+```
+
+- `options`: the choices, for a pick-one field (a dropdown in the editor). Without it the field takes any value: the editor shows a checkbox if the default is true or false, a number box if it's a number, and a text box otherwise.
+- `default`: what an object has when it doesn't set the field. Without it, the first option.
+- `palette`: for a pick-one field that recolours the object. It names a palette image (one palette per row, see `src/render/palette.h`) with one row per option, in the same order: here row 0 is green and row 1 red. The game and the editor both draw the object with the row of the option it picked. To add a colour, add an option and a row; no code changes.
+
+In a level, a field is one more key on the object, written only when it differs from the default: `{ "type": "koopa", "x": 272, "y": 320, "color": "red" }`. The game refuses a level in which a pick-one field has a value that isn't one of its options.
+
+In the game's code, `Project::get().field("koopa", "color")` gives the field, and its `valueOf(object)` or `optionOf(object)` gives a placed object's value (see `colored()` in `src/world/level.cpp`).
 
 ## Level files
 

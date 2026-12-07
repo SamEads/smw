@@ -2,7 +2,8 @@
 
 #include "enemy.h"
 
-// A green Koopa (SMWplus's obj_koopa): walks along and off ledges. A jump
+// A Koopa (SMWplus's obj_koopa), green unless its "color" field says
+// otherwise: walks along and off ledges. A jump
 // knocks it out of its shell: the shell stays where it was and the koopa
 // slides off as a dazed BeachKoopa, to come back for it later.
 class Koopa : public Enemy

@@ -33,6 +33,7 @@
 #include "koopa.h"
 #include "level.h"
 #include "musicplayer.h"
+#include "palette.h"
 #include "player.h"
 #include "points.h"
 #include "project.h"
@@ -1765,6 +1766,111 @@ namespace
 
     // ------------------------------------------------------- image layers
 
+    // The koopa family's "color" field: declared in project.json, picks a row
+    // of the koopa palette, and survives koopa -> shell -> koopa.
+    void testObjectFields()
+    {
+        const Project& project = Project::get();
+        for (const char* type : { "koopa", "shell", "beach_koopa" })
+        {
+            const ObjectField* color = project.field(type, "color");
+            if (!check(color && !color->palette.empty(), "%s has a color field with a palette", type))
+                return;
+            // One palette row per option, or a colour would silently draw as another.
+            const sf::Image palette(GetAssetDirectory(color->palette));
+            check(palette.getSize().y == color->options.size(), "%s: %zu color options but %u palette rows", type,
+                color->options.size(), palette.getSize().y);
+            check(color->optionOf(nlohmann::json::object()) == 0, "%s: the default color is the palette's row 0", type);
+        }
+        check(project.field("koopa", "colour") == nullptr && project.field("qblock", "color") == nullptr,
+            "a field that isn't declared isn't there");
+
+        // Every colour painted in the family's strips is in row 0, so every pixel can be recoloured.
+        {
+            const sf::Image palette(GetAssetDirectory(project.field("koopa", "color")->palette));
+            for (const char* folder : { "sprites/koopa", "sprites/shell_green", "sprites/beach_koopa" })
+                for (const auto& entry : std::filesystem::directory_iterator(GetAssetDirectory(folder)))
+                {
+                    const sf::Image strip(entry.path());
+                    bool covered = true;
+                    for (unsigned y = 0; y < strip.getSize().y && covered; ++y)
+                        for (unsigned x = 0; x < strip.getSize().x && covered; ++x)
+                        {
+                            const sf::Color pixel = strip.getPixel({ x, y });
+                            if (pixel.a == 0)
+                                continue;
+                            covered = false;
+                            for (unsigned column = 0; column < palette.getSize().x && !covered; ++column)
+                            {
+                                const sf::Color entryColour = palette.getPixel({ column, 0 });
+                                covered = entryColour.r == pixel.r && entryColour.g == pixel.g && entryColour.b == pixel.b;
+                            }
+                            check(covered, "%s: colour #%02x%02x%02x isn't in the koopa palette's row 0",
+                                entry.path().filename().string().c_str(), pixel.r, pixel.g, pixel.b);
+                        }
+                }
+        }
+
+        // In a level: each object gets the row its color names, or row 0.
+        {
+            nlohmann::json data = levelData(100, 15);
+            auto& objects = data["layers"][1]["objects"];
+            objects.push_back({ { "type", "koopa" }, { "x", 100 }, { "y", 100 }, { "color", "red" } });
+            objects.push_back({ { "type", "shell" }, { "x", 140 }, { "y", 100 }, { "color", "yellow" } });
+            objects.push_back({ { "type", "koopa" }, { "x", 180 }, { "y", 100 } });
+            Game game;
+            Level level(data, &game);
+            auto* red = dynamic_cast<Koopa*>(level.spawnNow(0));
+            auto* yellow = dynamic_cast<Shell*>(level.spawnNow(1));
+            auto* plain = dynamic_cast<Koopa*>(level.spawnNow(2));
+            if (check(red && yellow && plain, "the three objects spawn"))
+            {
+                check(red->paletteRow() == 1 && red->palette(), "a red koopa draws with row 1 (got %d)", red->paletteRow());
+                check(yellow->paletteRow() == 3, "a yellow shell draws with row 3 (got %d)", yellow->paletteRow());
+                check(plain->paletteRow() == 0, "a koopa with no color is the default (row %d)", plain->paletteRow());
+            }
+
+            // A color the type doesn't offer stops the level loading, and says which object.
+            objects.push_back({ { "type", "koopa" }, { "x", 220 }, { "y", 100 }, { "color", "purple" } });
+            std::string message;
+            try
+            {
+                Level bad(data, &game);
+            }
+            catch (const std::exception& error)
+            {
+                message = error.what();
+            }
+            check(message.find("koopa") != std::string::npos && message.find("purple") != std::string::npos &&
+                    message.find("220") != std::string::npos,
+                "a level with a purple koopa is refused, naming it (\"%s\")", message.c_str());
+        }
+
+        // Stomped, a blue koopa leaves a blue shell and a blue beach koopa;
+        // and whoever gets into a blue shell, a blue koopa walks out.
+        {
+            ShellRoom room({});
+            const Palette* palette = &Palette::get(project.field("koopa", "color")->palette);
+            Koopa* koopa = room.level->create<Koopa>(room.level.get(), 100.0f, SHELL_FLOOR);
+            koopa->setPalette(palette, 2);
+            koopa->direction = -1;
+            room.steps(4);
+            room.stompOn(*koopa);
+            Shell* shell = room.find<Shell>();
+            BeachKoopa* loose = room.find<BeachKoopa>();
+            if (check(shell && loose, "a stomped koopa leaves a shell and a beach koopa"))
+            {
+                check(shell->paletteRow() == 2 && shell->palette() == palette, "the shell keeps its colour (row %d)", shell->paletteRow());
+                check(loose->paletteRow() == 2 && loose->palette() == palette, "so does the beach koopa (row %d)", loose->paletteRow());
+                room.place(40.0f);
+                bool back = room.stepUntil({}, [&] { return room.count<Koopa>() == 1; }, 800);
+                Koopa* again = room.find<Koopa>();
+                if (check(back && again, "it gets back into its shell"))
+                    check(again->paletteRow() == 2 && again->palette() == palette, "and walks out the same colour (row %d)", again->paletteRow());
+            }
+        }
+    }
+
     void testImageLayers()
     {
         Game game;
@@ -1966,6 +2072,7 @@ std::vector<test::TestCase> test::levelTests()
         { "combos", testCombos },
         { "koopa_shells", testKoopaShells },
         { "blue_block", testBlueBlock },
+        { "object_fields", testObjectFields },
         { "image_layers", testImageLayers },
         { "music_and_time", testMusicAndTime },
     };

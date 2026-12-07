@@ -43,12 +43,33 @@ struct TilesetInfo
     std::string texturePath(const std::string& theme) const;
 };
 
-// What the editor needs to draw an object; the game only uses the type name.
+// A setting each placed object of a type can have (the editor shows a control
+// for it). An object that doesn't set it has the default.
+struct ObjectField
+{
+    std::string name;
+    // The choices, if it's a pick-one field. Empty: any value.
+    std::vector<std::string> options;
+    nlohmann::json fallback;
+    // For a pick-one field that recolours the object: the palette image whose
+    // rows are the options, in order (see render/palette.h). Empty: none.
+    std::string palette;
+
+    // The object's value: its own, or the default.
+    nlohmann::json valueOf(const nlohmann::json& object) const;
+    // Which option the object has, counting from 0. Throws if its value isn't
+    // one of the options.
+    int optionOf(const nlohmann::json& object) const;
+};
+
+// An object type. `sprite`, `origin` and `size` are what the editor needs to
+// draw it; the game uses the type name and the fields.
 struct ObjectInfo
 {
     std::string sprite;    // asset-relative image (a strip's first frame is used)
     sf::Vector2f origin;   // the pixel of the image placed at the object's (x, y)
     sf::Vector2f size;     // frame size in the image; 0 = the whole image / one strip frame
+    std::unordered_map<std::string, ObjectField> fields;
 };
 
 // A song. It plays `file` once up to loop.end, then repeats loop.start..loop.end
@@ -94,6 +115,11 @@ public:
     const TilesetInfo& tileset(const std::string& name) const;
     // nullptr if there is no such song.
     const MusicInfo* song(const std::string& name) const;
+    // nullptr if the object type has no such field (or doesn't exist).
+    const ObjectField* field(const std::string& type, const std::string& name) const;
+    // Throws, naming the object, if one of its values isn't allowed by its
+    // type's fields. Types and fields project.json doesn't list pass.
+    void checkObject(const nlohmann::json& object) const;
 
 private:
     static Project parse(const nlohmann::json& data);

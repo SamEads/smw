@@ -238,17 +238,53 @@
     "beach_koopa": {
       "sprite": "sprites/beach_koopa/walk_strip2.png",
       "origin": [8, 16],
-      "size": [16, 16]
+      "size": [16, 16],
+      "fields": {
+        "color": {
+          "options": [
+            "green",
+            "red",
+            "blue",
+            "yellow"
+          ],
+          "default": "green",
+          "palette": "sprites/palettes/koopa.png"
+        }
+      }
     },
     "koopa": {
       "sprite": "sprites/koopa/walk_strip2.png",
       "origin": [8, 32],
-      "size": [16, 32]
+      "size": [16, 32],
+      "fields": {
+        "color": {
+          "options": [
+            "green",
+            "red",
+            "blue",
+            "yellow"
+          ],
+          "default": "green",
+          "palette": "sprites/palettes/koopa.png"
+        }
+      }
     },
     "shell": {
       "sprite": "sprites/shell_green/spin_strip4.png",
       "origin": [8, 16],
-      "size": [16, 16]
+      "size": [16, 16],
+      "fields": {
+        "color": {
+          "options": [
+            "green",
+            "red",
+            "blue",
+            "yellow"
+          ],
+          "default": "green",
+          "palette": "sprites/palettes/koopa.png"
+        }
+      }
     }
   },
   "music": {

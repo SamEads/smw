@@ -24,7 +24,51 @@ export function image(path) {
   return img;
 }
 
-export const ready = (img) => img.complete && !img.failed && img.naturalWidth > 0;
+// (A canvas, such as a recoloured sprite, is always ready.)
+export const ready = (img) => img instanceof HTMLCanvasElement || (img.complete && !img.failed && img.naturalWidth > 0);
+
+const pixelsOf = (img) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  return { canvas, ctx, data: ctx.getImageData(0, 0, canvas.width, canvas.height) };
+};
+
+// `img` drawn with row `row` of a palette image, the way the game's palette
+// shader does it (src/render/palette.cpp): every pixel whose colour is in the
+// palette's row 0 becomes the colour in the same column of `row`. Returns a
+// canvas, or `img` itself while either image is still loading. Cached until
+// either image is reloaded.
+const recolored = new WeakMap(); // sprite image -> Map(row -> { palette, canvas })
+function recolor(img, palette, row) {
+  if (!ready(img) || !ready(palette) || row >= palette.naturalHeight) return img;
+  let rows = recolored.get(img);
+  if (!rows) recolored.set(img, (rows = new Map()));
+  const cached = rows.get(row);
+  if (cached && cached.palette === palette) return cached.canvas;
+  const colours = pixelsOf(palette).data.data;
+  const swaps = new Map();
+  for (let x = 0; x < palette.naturalWidth; ++x) {
+    const from = x * 4;
+    const to = (row * palette.naturalWidth + x) * 4;
+    if (colours[from + 3] && colours[to + 3]) swaps.set((colours[from] << 16) | (colours[from + 1] << 8) | colours[from + 2], to);
+  }
+  const { canvas, ctx, data } = pixelsOf(img);
+  const px = data.data;
+  for (let i = 0; i < px.length; i += 4) {
+    if (!px[i + 3]) continue;
+    const to = swaps.get((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]);
+    if (to === undefined) continue;
+    px[i] = colours[to];
+    px[i + 1] = colours[to + 1];
+    px[i + 2] = colours[to + 2];
+  }
+  ctx.putImageData(data, 0, 0);
+  rows.set(row, { palette, canvas });
+  return canvas;
+}
 
 // Re-fetches every image (e.g. a tileset PNG edited in Aseprite), swapping
 // each in once its new copy has loaded, so nothing blinks out meanwhile.
@@ -118,17 +162,35 @@ export class Project {
     return Object.keys(this.data.objects);
   }
 
-  // How to draw an object type: { img, sx, sy, w, h, ox, oy } (img may not be ready).
-  objectSprite(type) {
+  // The settings project.json gives objects of a type ("fields"), as
+  // [{ name, options, default, palette }]. `options` is null unless it's a
+  // pick-one field; `palette` is the image whose rows are the options' colours.
+  objectFields(type) {
+    const fields = this.data.objects[type]?.fields || {};
+    return Object.entries(fields).map(([name, field]) => {
+      const options = Array.isArray(field.options) && field.options.length ? field.options : null;
+      return { name, options, default: field.default ?? (options ? options[0] : null), palette: (options && field.palette) || null };
+    });
+  }
+
+  // How to draw an object type: { img, sx, sy, w, h, ox, oy } (img may not be
+  // ready). With `object`, in the colours its fields pick.
+  objectSprite(type, object = null) {
     const info = this.data.objects[type];
     if (!info || !info.sprite) return null;
-    const img = image(info.sprite);
+    let img = image(info.sprite);
+    for (const field of this.objectFields(type)) {
+      if (!field.palette) continue;
+      const row = field.options.indexOf(object?.[field.name] ?? field.default);
+      if (row > 0) img = recolor(img, image(field.palette), row);
+    }
     let w = info.size?.[0] || 0;
     let h = info.size?.[1] || 0;
     if (ready(img)) {
       const strip = /_strip(\d+)\.png$/.exec(info.sprite);
-      if (!w) w = strip ? img.naturalWidth / Number(strip[1]) : img.naturalWidth;
-      if (!h) h = img.naturalHeight;
+      const width = img.naturalWidth ?? img.width;
+      if (!w) w = strip ? width / Number(strip[1]) : width;
+      if (!h) h = img.naturalHeight ?? img.height;
     }
     return { img, sx: 0, sy: 0, w: w || 16, h: h || 16, ox: info.origin?.[0] || 0, oy: info.origin?.[1] || 0 };
   }

@@ -234,7 +234,7 @@ export class Renderer {
 
   drawObject(object, world, selected) {
     const ctx = this.ctx;
-    const sprite = this.editor.project.objectSprite(object.type);
+    const sprite = this.editor.project.objectSprite(object.type, object);
     world();
     const box = this.objectBounds(object);
     if (sprite && ready(sprite.img)) {

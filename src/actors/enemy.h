@@ -37,6 +37,12 @@ public:
     void draw(sf::RenderTarget& target, float interp) override;
     ObjectCategory getCategory() const override { return ObjectCategory::ENEMY; }
 
+    // Draws it in a row of a palette (see render/palette.h): how an object's
+    // colour field reaches its sprite. Whatever it turns into keeps both.
+    void setPalette(const Palette* palette, int row);
+    const Palette* palette() const { return sprite.palette; }
+    int paletteRow() const { return sprite.paletteRow; }
+
     EnemyTraits traits;
     // -1 left, 1 right; 0 until its first step, when it turns toward the player.
     // (Coming into play and leaving it is the room's job: see SpawnPoint.)

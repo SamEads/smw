@@ -286,6 +286,12 @@ void Holdable::remove()
     room->queueFree(this);
 }
 
+void Holdable::setPalette(const Palette* palette, int row)
+{
+    sprite.palette = palette;
+    sprite.paletteRow = row;
+}
+
 void Holdable::draw(sf::RenderTarget& target, float interp)
 {
     if (removed)
