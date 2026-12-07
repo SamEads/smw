@@ -480,8 +480,8 @@ export class Tools {
     editor.mark();
   }
 
-  // Brush on an object layer: click places, dragging paints more, the way
-  // the tile brush does. It never grabs what's already there (that's the
+  // Brush on an object layer: click places, dragging paints one per grid
+  // cell, the way the tile brush does. It never grabs what's already there (that's the
   // select tool). Right-drag deletes; Alt+click picks the type under the pointer.
   objectDown(p) {
     const editor = this.editor;
@@ -506,26 +506,19 @@ export class Tools {
     editor.begin();
     const layer = editor.objectTargetLayer({ create: true });
     if (!layer) return editor.cancel();
-    const origin = { x: editor.snap(p.x, p.shift, true), y: editor.snap(p.y, p.shift, true) };
-    // While dragging, objects go down one object-size apart (or one grid
-    // step, if that's bigger), counted from the first one, so they don't pile up.
-    const box = editor.renderer.objectBounds({ type: editor.objectType, x: 0, y: 0 });
-    const step = { x: Math.max(box.w, editor.options.snap), y: Math.max(box.h, editor.options.snap) };
-    this.drag = { mode: "objectPaint", layer, origin, step, placed: new Set() };
+    // Dragging puts one object in every grid cell the pointer crosses. Placing
+    // by the pixel (Shift, or a 1 px grid) is one object per click, so a
+    // shaky click doesn't leave a smear of them.
+    this.drag = { mode: "objectPaint", layer, placed: new Set(), single: p.shift || editor.options.snap === 1 };
     editor.selectedObjects = [];
     this.paintObjectAt(p);
     editor.ui.refreshLayers();
   }
 
-  // Where the object brush would put an object for pointer `p`.
+  // Where the object brush would put an object for pointer `p`: its grid cell.
   objectPaintSpot(p) {
     const editor = this.editor;
-    const drag = this.drag?.mode === "objectPaint" ? this.drag : null;
-    if (!drag) return { x: editor.snap(p.x, p.shift, true), y: editor.snap(p.y, p.shift, true) };
-    return {
-      x: drag.origin.x + Math.floor((p.x - drag.origin.x) / drag.step.x) * drag.step.x,
-      y: drag.origin.y + Math.floor((p.y - drag.origin.y) / drag.step.y) * drag.step.y,
-    };
+    return { x: editor.snap(p.x, p.shift, true), y: editor.snap(p.y, p.shift, true) };
   }
 
   paintObjectAt(p) {
@@ -533,17 +526,11 @@ export class Tools {
     const drag = this.drag;
     const { x, y } = this.objectPaintSpot(p);
     const key = `${x},${y}`;
-    if (drag.placed.has(key)) return;
-    const first = drag.placed.size === 0;
+    if (drag.placed.has(key) || (drag.single && drag.placed.size)) return;
     drag.placed.add(key);
-    // Never stack an object on its twin. While dragging, also skip any spot
-    // where it would overlap one of its own kind, even partly; a deliberate
-    // click may overlap, for things placed closer together than their size.
-    const object = { type: editor.objectType, x, y };
-    const box = editor.renderer.objectBounds(object);
-    const blocked = (o) => o.type === object.type && ((o.x === x && o.y === y) || (!first && this.touches(o, box)));
-    if (drag.layer.objects.some(blocked)) return;
-    drag.layer.objects.push(object);
+    // One of a kind per spot: painting over an object doesn't stack a copy on it.
+    if (drag.layer.objects.some((o) => o.type === editor.objectType && o.x === x && o.y === y)) return;
+    drag.layer.objects.push({ type: editor.objectType, x, y });
     editor.mark();
   }
 

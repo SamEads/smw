@@ -43,7 +43,7 @@ The same tools do different jobs when an object layer is active:
 
 | key | tool | |
 |---|---|---|
-| B | Brush | Pick a type in the sidebar. Click places one; dragging paints a row, one object-width apart. It never moves what's already there. Right-drag deletes; Alt+click picks the type under the pointer. |
+| B | Brush | Pick a type in the sidebar. Click places one; dragging paints one in every grid cell it crosses, and never two of the same type in the same spot. It never moves what's already there. Right-drag deletes; Alt+click picks the type under the pointer. |
 | M | Select | Click an object to select it, Ctrl+click to add or remove one, or drag a box around several. Drag a selected object to move them all, Alt+drag to move a copy. Arrows nudge by 1 px (Shift: one grid step). Ctrl+C / X / V, Ctrl+A, Delete. With one object selected, the inspector edits its x, y, depth and extra JSON fields. |
 | E | Eraser | Click or drag over objects to delete them. |
 

@@ -44,7 +44,7 @@ const SHORTCUTS = [
   ["Brush / selection", "X mirror · Y flip · Z rotate clockwise · Shift+Z counter-clockwise"],
   ["Painting", "Left paints · right erases · Alt+click picks a tile from the map (drag picks a block)"],
   ["Selection", "Ctrl+C copy · Ctrl+X cut · Ctrl+V paste · Delete clears · Ctrl+A all · Esc / Enter drops · arrows nudge · Alt+drag copies"],
-  ["Object layers: brush", "Click places · drag paints a row · right-drag deletes · Alt+click picks the type · Shift: no snapping"],
+  ["Object layers: brush", "Click places · drag paints one per grid cell · right-drag deletes · Alt+click picks the type · Shift: no snapping"],
   ["Object layers: select", "Click selects · Ctrl+click adds · drag an object to move · drag empty space to box-select · Alt+drag copies · arrows nudge 1px (Shift: one grid step) · Ctrl+C / X / V · Delete"],
   ["Grid", "The size menu next to Grid sets what objects and shapes snap to (tiles are always 16 px)"],
   ["Shapes", "Click adds points · Enter / right-click / double-click finishes · Backspace removes a point · drag points to edit"],
@@ -360,7 +360,7 @@ export class UI {
             return button;
           }),
         ),
-        h("p", { class: "muted" }, tool === "object" ? "Click places, drag paints a row. Right-drag deletes. To move objects, use Select (M)." : "Click or drag over objects to delete them."),
+        h("p", { class: "muted" }, tool === "object" ? "Click places, drag paints one per grid cell. Right-drag deletes. To move objects, use Select (M)." : "Click or drag over objects to delete them."),
       );
     } else if (tool === "objectSelect") {
       panel.append(
