@@ -790,12 +790,7 @@ def athletic_score():
             continue
         # A second piano rocks through the chord, pushing across the middle of
         # the bar (in every section but the first).
-        if special == "hook":
-            # Let the repeated Es speak, then answer each G in its rest.
-            tones = placed(chord_at(t0), 53, 0)
-            for k, tone, vel in ((2.5, tones[1], 0.6), (3.5, tones[0], 0.5)):
-                add(t0 + k, 0.35, "upright", tone, vel, -0.45)
-        elif kind != "A":
+        if kind != "A":
             for slot, length, which in ((0, 1, (0, 2)), (1, 1, (1,)), (2, 1, (2,)), (3, 2, (1,)),
                                         (5, 1, (2,)), (6, 1, (1,)), (7, 1, (0, 2))):
                 tones = placed(chord_at(t0 + slot * 0.5), 53, 0)
