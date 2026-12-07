@@ -134,6 +134,8 @@ export class UI {
     $("dirty").textContent = dirty ? "unsaved" : "";
     $("dirty").className = dirty ? "dirty" : "clean";
     document.title = `${dirty ? "● " : ""}${editor.levelName || "Level editor"}`;
+    // (The editor application, if that's what this is running in.)
+    if (dirty !== this.reportedDirty) window.editorAppSetDirty?.((this.reportedDirty = dirty));
     $("undo").disabled = !editor.history.undo.length && !editor.floating;
     $("redo").disabled = !editor.history.redo.length;
   }
@@ -911,6 +913,25 @@ export class UI {
   }
 
   // ------------------------------------------------------------ dialogs
+
+  // The application's window is being closed with unsaved changes.
+  closeDialog() {
+    const editor = this.editor;
+    const close = () => window.editorAppClose?.();
+    this.dialog("Unsaved changes", h("p", {}, `'${editor.levelName}' has changes that aren't saved.`), [
+      ["Cancel", null],
+      ["Close without saving", close, "danger"],
+      [
+        "Save and close",
+        async () => {
+          await editor.save();
+          if (editor.isDirty()) return false;
+          close();
+        },
+        "primary",
+      ],
+    ]);
+  }
 
   dialog(title, body, buttons) {
     const dialog = $("dialog");

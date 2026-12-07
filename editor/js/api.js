@@ -1,4 +1,5 @@
-// Talks to editor/server.py.
+// Talks to the editor's backend: the application in editor/app (smw_editor),
+// or editor/server.py.
 
 async function request(method, url, body) {
   const options = { method, headers: { "X-Editor": "1" } };

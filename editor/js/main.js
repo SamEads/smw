@@ -110,6 +110,10 @@ class Editor {
     window.addEventListener("beforeunload", (e) => {
       if (this.isDirty()) e.preventDefault();
     });
+    // In the editor application (editor/app) closing the window doesn't ask
+    // that question, so the application calls this instead when there are
+    // unsaved changes (it's kept told by ui.updateTitle).
+    window.editorConfirmClose = () => this.ui.closeDialog();
     // Tileset PNGs edited elsewhere show up when you come back to the editor.
     window.addEventListener("focus", () => refreshImages());
   }

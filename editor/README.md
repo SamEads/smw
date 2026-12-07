@@ -1,19 +1,35 @@
 # Level editor
 
-A browser-based editor for `assets/levels/*.json` (format: [docs/level-format.md](../docs/level-format.md)).
+An editor for `assets/levels/*.json` (format: [docs/level-format.md](../docs/level-format.md)).
+
+It's an application built with the game: the same CMake build makes `smw_editor` next to `smw`.
 
 ```
-python3 editor/server.py          # opens http://127.0.0.1:8765
+build/bin/smw_editor              # opens the editor in its own window
+build/bin/smw_editor --browser    # opens it in the web browser instead
+build/bin/smw_editor --serve --port 9000    # only serves it, on that port
 ```
 
-It needs only Python 3, with nothing to install and no build step. The editor is plain JavaScript in `editor/js/`; edit a file and refresh the page. The server only listens on 127.0.0.1.
+The interface is a web page (plain JavaScript in `editor/js/`), shown in the system's web view. Behind it is a small local server, `editor/app/main.cpp`, built on the game's own code: it checks levels with the loader the game uses. It only listens on 127.0.0.1. Edit a file in `editor/js/` and reopen the editor to see the change; nothing needs rebuilding for that.
+
+On Linux the window needs WebKitGTK's development files when you build:
+
+```
+sudo dnf install gtk4-devel webkitgtk6.0-devel       # Fedora
+sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev   # Ubuntu
+```
+
+Without them `smw_editor` still builds, and opens in the browser.
+
+`python3 editor/server.py` is the older way to run it, with no build: it serves the same page to the browser and asks the built game to check levels.
 
 ## Working with the game
 
 - **Save** (Ctrl+S) writes the level, and `project.json` if you changed tile behaviors. A running game reloads the level immediately and keeps the player where he was.
 - **Live**: saves after every change, so the game updates as you paint.
-- **Play** (F5) saves and launches `build/bin/smw` on this level. **Shift+F5** starts the player at the mouse.
-- After each save the server runs `smw --check` on the file, so a level the game can't load is reported straight away.
+- **Play** (F5) saves and launches the game (`smw`, next to the editor) on this level. **Shift+F5** starts the player at the mouse.
+- After each save the level is loaded the way the game loads it, so a level the game can't load is reported straight away.
+- Closing the window with unsaved changes asks whether to save first.
 - Tileset PNGs edited elsewhere, such as in Aseprite, reload when you switch back to the editor.
 - New folders in `assets/tilesets/` (for example a `props` tileset) are added to `project.json` automatically, with their size read from the image. Save to keep them.
 
@@ -56,7 +72,8 @@ Tick **Behaviors** above the palette, select tiles, and choose None, Solid, Semi
 ## Files
 
 ```
-server.py         static files + API (list / save levels, save project, play, check)
+app/main.cpp      the application: window, static files, API (list / save levels, save project, play, check)
+server.py         the same API from Python, for running without a build
 index.html        layout
 style.css
 js/main.js        editor state, undo/redo, input, load/save
