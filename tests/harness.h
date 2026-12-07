@@ -56,4 +56,5 @@ namespace test
     std::vector<TestCase> renderTests();
     std::vector<TestCase> slopeTests();
     std::vector<TestCase> cameraTests();
+    std::vector<TestCase> levelTests();
 }

@@ -3,33 +3,41 @@
 #include "gameobject.h"
 
 #include <SFML/Graphics.hpp>
+
+#include <cstdint>
+#include <string>
 #include <vector>
 
-class TilemapLayerChunk
-{
-public:
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
+struct TilesetInfo;
 
-    std::vector<int> values;
-
-    sf::VertexArray vertices{sf::PrimitiveType::Triangles};
-
-    void build(int tilesX);
-};
-
+// One tile layer of a level: a grid of tile values (see tiles.h) drawn from
+// one tileset in one theme.
 class TilemapLayer : public GameObject
 {
 public:
-    TilemapLayer(Room* room);
+    TilemapLayer(Room* room, const TilesetInfo& tileset, const std::string& theme,
+        int columns, int rows, std::vector<std::uint32_t> tiles, int tileSize);
 
-    int width = 0;
-    int height = 0;
+public:
+    const std::string tilesetName;
+    const std::string theme;
+    const int columns;
+    const int rows;
+    const int tileSize;
 
-    std::vector<TilemapLayerChunk> chunks;
-
-    void buildChunks();
+    std::uint32_t at(int column, int row) const;
     void draw(sf::RenderTarget& target, float interp) override;
+
+private:
+    struct Chunk
+    {
+        sf::FloatRect bounds;
+        sf::VertexArray vertices{ sf::PrimitiveType::Triangles };
+    };
+
+    std::vector<std::uint32_t> tiles;
+    std::string texturePath;
+    std::vector<Chunk> chunks;
+
+    void build(int tilesetColumns);
 };

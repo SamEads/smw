@@ -95,7 +95,7 @@ namespace
         int tick = 0;
 
         World() :
-            level(GetAssetDirectory("levels/level1.tmj"), &game),
+            level(GetAssetDirectory("levels/test.json"), &game),
             target({ GAME_WIDTH, GAME_HEIGHT })
         {
             player = level.player;

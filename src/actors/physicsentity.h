@@ -25,6 +25,8 @@ public:
 
 public:
     void move();
+    // Hot reload: takes over position, speed and floor/wall contact state.
+    void carryOverFrom(const PhysicsEntity& other);
     bool getWorldBounds(sf::FloatRect& bounds) const override;
     bool isAtWall() const;
     bool isOnFloor() const;

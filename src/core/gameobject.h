@@ -19,6 +19,9 @@ public:
     float x, y;
     float xPrevious, yPrevious;
     int depth = 0;
+    // Index into room->spawns of the level spawn point this object is in play
+    // for, or -1 for objects that aren't (made during play, or not managed).
+    int spawnId = -1;
 
 public:
     virtual void step() {}

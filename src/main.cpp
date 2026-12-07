@@ -2,6 +2,9 @@
 #include <cmath>
 
 #include "level.h"
+#include "player.h"
+#include "project.h"
+#include "filewatcher.h"
 #include "enums.h"
 #include "assets.h"
 #include "keys.h"
@@ -9,19 +12,105 @@
 #include "game.h"
 #include "core/mathhelper.h"
 #include "render/textures.h"
-#include <SFML/Audio/Music.hpp>
-#include<iostream>
-int main()
+#include "sound.h"
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace
 {
+	// "test" or "test.json" -> assets/levels/test.json; anything with a slash is a path.
+	std::filesystem::path levelArgument(const std::string& argument)
+	{
+		std::filesystem::path path(argument);
+		if (argument.find('/') != std::string::npos || argument.find('\\') != std::string::npos)
+			return path;
+		if (path.extension() != ".json")
+			path += ".json";
+		return GetAssetDirectory("levels") / path;
+	}
+}
+
+// Usage: smw [level] [--at X Y] [--mute] [--check]
+//   level      a level name (assets/levels/<name>.json) or a path; default "test"
+//   --at X Y   start the player at (X, Y) instead of the level's player_start
+//   --mute     no music or sound
+//   --check    load the level, print any problem, exit 0 if it loaded (no window)
+int main(int argc, char** argv)
+{
+	std::filesystem::path levelPath = GetAssetDirectory("levels/test.json");
+	std::optional<sf::Vector2f> startAt;
+	bool checkOnly = false;
+	bool mute = false;
+	for (int i = 1; i < argc; ++i)
+	{
+		const std::string argument = argv[i];
+		if (argument == "--check")
+			checkOnly = true;
+		else if (argument == "--mute")
+			mute = true;
+		else if (argument == "--at" && i + 2 < argc)
+		{
+			startAt = sf::Vector2f(std::stof(argv[i + 1]), std::stof(argv[i + 2]));
+			i += 2;
+		}
+		else if (argument.rfind("-", 0) == 0)
+		{
+			std::cerr << "usage: smw [level] [--at X Y] [--mute] [--check]\n";
+			return argument == "-h" || argument == "--help" ? 0 : 2;
+		}
+		else
+			levelPath = levelArgument(argument);
+	}
+
+	if (checkOnly)
+	{
+		try
+		{
+			Game game;
+			Level level(levelPath, &game);
+			std::cout << "OK: " << levelPath.string() << "\n";
+			return 0;
+		}
+		catch (const std::exception& error)
+		{
+			std::cerr << error.what() << "\n";
+			return 1;
+		}
+	}
+
+	Game game;
+	game.timer.setTickRate(60);
+	std::unique_ptr<Level> level;
+	try
+	{
+		level = std::make_unique<Level>(levelPath, &game);
+	}
+	catch (const std::exception& error)
+	{
+		std::cerr << error.what() << "\n";
+		return 1;
+	}
+
 	// bool _soundInitResult = sf::PlaybackDevice::setDeviceToDefault();
 	sf::RenderWindow window(sf::VideoMode({ 256 * 4, 224 * 4 }), "SUPER FUCKING MARIO WORLD!!!!!!!!!!!!! TRANSGENDER");
 	window.setVerticalSyncEnabled(true);
 
 	sf::RenderTexture t({ GAME_WIDTH, GAME_HEIGHT });
 
-	Game game;
-	game.timer.setTickRate(60);
-	Level level(GetAssetDirectory("levels/level1.tmj"), &game);
+	if (startAt)
+	{
+		level->player->x = level->player->xPrevious = startAt->x;
+		level->player->y = level->player->yPrevious = startAt->y;
+	}
+
+	// Hot reload: saving the level (or project.json) swaps in the new level
+	// with the player and camera where they were. A file that fails to load
+	// leaves the current level running.
+	FileWatcher watcher;
+	watcher.watch(levelPath);
+	watcher.watch(GetAssetDirectory("project.json"));
 
 	Font::SMALL.initialize("sprites/hud/small_font.png", 8, 8,
 	{
@@ -49,11 +138,8 @@ int main()
 		{ '9', 9 },
 	});
 
-	sf::Music music("assets/music/baci_perugina.ogg");
-	music.setVolume(90.0f);
-	music.setPitch(1.1f);
-	music.setLooping(true);
-	music.play();
+	Sound::setMuted(mute);
+	game.music.setMuted(mute);
 	while (window.isOpen())
 	{
 		while (const std::optional event = window.pollEvent())
@@ -62,19 +148,36 @@ int main()
 				window.close();
 		}
 
+		if (watcher.changed())
+		{
+			try
+			{
+				Project::reload();
+				auto reloaded = std::make_unique<Level>(levelPath, &game);
+				reloaded->carryOverFrom(*level);
+				level = std::move(reloaded);
+				std::cout << "Reloaded " << levelPath.string() << "\n";
+			}
+			catch (const std::exception& error)
+			{
+				std::cerr << "Reload failed, keeping the current level: " << error.what() << "\n";
+			}
+		}
+
 		game.timer.update();
         
         const int ticks = game.timer.getTickCount();
 		for (int i = 0; i < ticks; ++i)
 		{
 			Keys::update(window.hasFocus());
-			level.step();
+			level->step();
+			game.music.update(level->music, level->hurried());
 		}
 
         float interp = game.timer.getAlpha();
 
 		t.clear();
-		level.draw(t, interp);
+		level->draw(t, interp);
 		t.display();
 
 		const auto windowSize = window.getSize();

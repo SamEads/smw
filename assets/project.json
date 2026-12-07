@@ -1,0 +1,303 @@
+{
+  "tileSize": 16,
+  "tilesets": {
+    "ground": {
+      "size": [20, 13],
+      "themes": [
+        "grass",
+        "lime",
+        "slate",
+        "olive",
+        "brown",
+        "lavender",
+        "ice"
+      ],
+      "behaviors": {
+        "0": "solid",
+        "1": "semisolid",
+        "2": "solid",
+        "3": "solid",
+        "7": "semisolid",
+        "8": "semisolid",
+        "9": "semisolid",
+        "11": {
+          "surface": [0, 16, 16, 8]
+        },
+        "12": {
+          "surface": [0, 8, 16, 0]
+        },
+        "13": {
+          "surface": [0, 0, 16, 8]
+        },
+        "14": {
+          "surface": [0, 8, 16, 16]
+        },
+        "20": "solid",
+        "22": "solid",
+        "23": "solid",
+        "35": {
+          "surface": [0, 16, 16, 0]
+        },
+        "40": "solid",
+        "41": "solid",
+        "42": "solid",
+        "43": "solid",
+        "52": {
+          "surface": [0, 16, 16, 0]
+        },
+        "53": {
+          "surface": [0, 0, 16, 16]
+        },
+        "54": {
+          "surface": [0, 16, 16, 0]
+        },
+        "100": {
+          "surface": [0, 16, 16, 0]
+        },
+        "101": {
+          "surface": [0, 0, 16, 16]
+        },
+        "102": {
+          "surface": [0, 16, 16, 8]
+        },
+        "103": {
+          "surface": [0, 8, 16, 0]
+        },
+        "104": {
+          "surface": [0, 0, 16, 8]
+        },
+        "105": {
+          "surface": [0, 8, 16, 16]
+        },
+        "106": {
+          "surface": [0, 16, 16, 12]
+        },
+        "107": {
+          "surface": [0, 12, 16, 8]
+        },
+        "108": {
+          "surface": [0, 8, 16, 4]
+        },
+        "109": {
+          "surface": [0, 4, 16, 0]
+        },
+        "110": {
+          "surface": [0, 0, 16, 4]
+        },
+        "111": {
+          "surface": [0, 4, 16, 8]
+        },
+        "112": {
+          "surface": [0, 8, 16, 12]
+        },
+        "113": {
+          "surface": [0, 12, 16, 16]
+        },
+        "118": {
+          "surface": [0, 0, 16, 16]
+        },
+        "139": {
+          "surface": [0, 0, 16, 16]
+        },
+        "181": {
+          "surface": [0, 16, 16, 0]
+        },
+        "182": {
+          "surface": [0, 0, 16, 16]
+        },
+        "186": {
+          "surface": [0, 16, 16, 8]
+        },
+        "187": {
+          "surface": [0, 8, 16, 0]
+        },
+        "188": {
+          "surface": [0, 0, 16, 8]
+        },
+        "189": {
+          "surface": [0, 8, 16, 16]
+        },
+        "192": {
+          "surface": [0, 16, 16, 12]
+        },
+        "193": {
+          "surface": [0, 12, 16, 8]
+        },
+        "194": {
+          "surface": [0, 8, 16, 4]
+        },
+        "195": {
+          "surface": [0, 4, 16, 1]
+        },
+        "196": {
+          "surface": [0, 1, 16, 4]
+        },
+        "197": {
+          "surface": [0, 4, 16, 8]
+        },
+        "198": {
+          "surface": [0, 8, 16, 12]
+        },
+        "199": {
+          "surface": [0, 12, 16, 16]
+        },
+        "200": {
+          "surface": [0, 16, 16, 0]
+        },
+        "203": {
+          "surface": [0, 0, 16, 16]
+        },
+        "205": {
+          "surface": [0, 8, 16, 0]
+        },
+        "210": {
+          "surface": [0, 0, 16, 8]
+        },
+        "212": "semisolid",
+        "213": "semisolid",
+        "214": "semisolid",
+        "215": "semisolid",
+        "216": "semisolid",
+        "217": "semisolid",
+        "218": "semisolid",
+        "219": "semisolid"
+      }
+    },
+    "studded": {
+      "size": [20, 13],
+      "themes": [
+        "gray",
+        "olive",
+        "gold",
+        "lime",
+        "brown",
+        "lavender",
+        "khaki"
+      ],
+      "behaviors": {}
+    },
+    "stone": {
+      "size": [20, 9],
+      "themes": [
+        "steel",
+        "charcoal",
+        "brown",
+        "blue",
+        "lime",
+        "lavender",
+        "gray"
+      ],
+      "behaviors": {}
+    },
+    "props": {
+      "size": [8, 8],
+      "themes": [
+        "default"
+      ],
+      "behaviors": {
+        "2": "solid",
+        "3": "solid",
+        "10": "solid"
+      }
+    }
+  },
+  "objects": {
+    "player_start": {
+      "sprite": "sprites/mario_small/idle.png",
+      "origin": [16, 32]
+    },
+    "qblock": {
+      "sprite": "sprites/qblock.png",
+      "origin": [0, 0],
+      "size": [16, 16]
+    },
+    "sineqblock": {
+      "sprite": "sprites/qblock.png",
+      "origin": [0, 0],
+      "size": [16, 16]
+    },
+    "walker": {
+      "sprite": "sprites/walker/walk_strip2.png",
+      "origin": [8, 16],
+      "size": [16, 16]
+    }
+  },
+  "music": {
+    "overworld": {
+      "file": "music/overworld.ogg",
+      "loop": [60.444444, 117.333333],
+      "hurry": {
+        "file": "music/overworld_hurry.ogg",
+        "loop": [46.495726, 90.256410]
+      }
+    },
+    "athletic": {
+      "file": "music/athletic.ogg",
+      "loop": [52.307692, 101.538462],
+      "hurry": {
+        "file": "music/athletic_hurry.ogg",
+        "loop": [41.846154, 81.230769]
+      }
+    },
+    "underground": {
+      "file": "music/underground.ogg",
+      "loop": [72.857143, 141.428571],
+      "hurry": {
+        "file": "music/underground_hurry.ogg",
+        "loop": [58.285714, 113.142857]
+      }
+    },
+    "castle": {
+      "file": "music/castle.ogg",
+      "loop": [64.761905, 125.714286],
+      "hurry": {
+        "file": "music/castle_hurry.ogg",
+        "loop": [53.968254, 104.761905]
+      }
+    },
+    "ghost_house": {
+      "file": "music/ghost_house.ogg",
+      "loop": [102.000000, 198.000000],
+      "hurry": {
+        "file": "music/ghost_house_hurry.ogg",
+        "loop": [81.600000, 158.400000]
+      }
+    },
+    "boss": {
+      "file": "music/boss.ogg",
+      "loop": [64.761905, 125.714286],
+      "hurry": {
+        "file": "music/boss_hurry.ogg",
+        "loop": [51.809524, 100.571429]
+      }
+    },
+    "final_boss": {
+      "file": "music/final_boss.ogg",
+      "loop": [48.571429, 94.285714],
+      "hurry": {
+        "file": "music/final_boss_hurry.ogg",
+        "loop": [40.476190, 78.571429]
+      }
+    },
+    "title": {
+      "file": "music/title.ogg",
+      "loop": [68.000000, 132.000000]
+    },
+    "intro": {
+      "file": "music/intro.ogg",
+      "loop": [107.368421, 208.421053]
+    },
+    "credits": {
+      "file": "music/credits.ogg",
+      "loop": [96.923077, 189.230769]
+    },
+    "map": {
+      "file": "music/map.ogg",
+      "loop": [47.272727, 90.909091]
+    },
+    "baci_perugina": {
+      "file": "music/baci_perugina.ogg",
+      "pitch": 1.1
+    }
+  }
+}

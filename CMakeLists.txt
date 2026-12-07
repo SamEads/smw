@@ -38,7 +38,7 @@ add_executable(${BINARY_NAME} src/main.cpp)
 target_link_libraries(${BINARY_NAME} PRIVATE smw_core)
 
 enable_testing()
-add_executable(smw_tests tests/main.cpp tests/render_tests.cpp tests/slope_tests.cpp tests/camera_tests.cpp)
+add_executable(smw_tests tests/main.cpp tests/render_tests.cpp tests/slope_tests.cpp tests/camera_tests.cpp tests/level_tests.cpp)
 target_link_libraries(smw_tests PRIVATE smw_core)
 add_test(NAME render_tests COMMAND smw_tests WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 

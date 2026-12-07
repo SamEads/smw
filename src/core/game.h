@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include "musicplayer.h"
 #include "timer.h"
 #include "playercharacter.h"
 
@@ -27,6 +28,7 @@ public:
     std::array<CharacterData, 2> characterData;
 
     Timer timer;
+    MusicPlayer music;
 
     CharacterData& dataFor(PlayerCharacter character)
     {

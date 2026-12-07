@@ -96,6 +96,24 @@ PhysicsEntity::PhysicsEntity(Room *room) : GameObject(room)
 {
 }
 
+void PhysicsEntity::carryOverFrom(const PhysicsEntity& other)
+{
+    x = other.x;
+    y = other.y;
+    xPrevious = other.xPrevious;
+    yPrevious = other.yPrevious;
+    hspd = other.hspd;
+    vspd = other.vspd;
+    grav = other.grav;
+    collider = other.collider;
+    isOnSlopeSurface = other.isOnSlopeSurface;
+    slopeAngle = other.slopeAngle;
+    groundVelocity = other.groundVelocity;
+    atWall = other.atWall;
+    onFloor = other.onFloor;
+    previousFloor = other.previousFloor;
+}
+
 bool PhysicsEntity::getWorldBounds(sf::FloatRect& bounds) const
 {
     bounds = collider;

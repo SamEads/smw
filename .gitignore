@@ -7,3 +7,6 @@ out
 resources/tiled/levels.tiled-session
 resources/tiled/levels.tiled-session
 *.DS_Store
+/resources/original_songs
+/resources/original_songs_yi
+/assets/music

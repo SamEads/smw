@@ -1,4 +1,4 @@
-// smw_tests entry point. See render_tests.cpp / slope_tests.cpp / camera_tests.cpp for the tests.
+// smw_tests entry point. See render_tests.cpp / slope_tests.cpp / camera_tests.cpp / level_tests.cpp for the tests.
 //
 // Usage (from build/bin, so assets/ resolves; `ctest` in build/ does this):
 //   ./smw_tests                  run everything
@@ -21,7 +21,7 @@ int main(int argc, char** argv)
     // Tests bonk blocks hundreds of times; keep the speakers out of it.
     Sound::setMuted(true);
 
-    if (!std::filesystem::exists(GetAssetDirectory("levels/level1.tmj")))
+    if (!std::filesystem::exists(GetAssetDirectory("levels/test.json")))
     {
         std::printf("assets/ not found from %s - run from build/bin (or via ctest)\n",
             std::filesystem::current_path().c_str());
@@ -32,6 +32,8 @@ int main(int argc, char** argv)
     for (auto& test : slopeTests())
         tests.push_back(test);
     for (auto& test : cameraTests())
+        tests.push_back(test);
+    for (auto& test : levelTests())
         tests.push_back(test);
 
     const char* filter = argc > 1 ? argv[1] : nullptr;

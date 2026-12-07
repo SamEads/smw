@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Level editor</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header id="topbar">
+      <select id="level-select"></select>
+      <button id="new-level">New</button>
+      <button id="save" title="Ctrl+S">Save</button>
+      <button id="level-settings">Level</button>
+      <span class="sep"></span>
+      <button id="undo" class="icon" data-icon="undo" title="Ctrl+Z"></button>
+      <button id="redo" class="icon" data-icon="redo" title="Ctrl+Shift+Z"></button>
+      <span class="sep"></span>
+      <label class="toggle" title="G"><input type="checkbox" id="opt-grid" /><span>Grid</span></label>
+      <label class="toggle" title="C"><input type="checkbox" id="opt-collision" /><span>Collision</span></label>
+      <label class="toggle"><input type="checkbox" id="opt-dimOthers" /><span>Dim others</span></label>
+      <span class="spacer"></span>
+      <span id="dirty"></span>
+      <label class="toggle" title="Save on every change"><input type="checkbox" id="opt-live" /><span>Live</span></label>
+      <button id="play" class="primary" data-icon="play" title="F5 · Shift+F5 from the cursor">Play</button>
+      <button id="help" class="icon" data-icon="help" title="Shortcuts"></button>
+    </header>
+
+    <main>
+      <nav id="toolbar"></nav>
+      <section id="viewport">
+        <canvas id="view"></canvas>
+      </section>
+      <aside id="sidebar">
+        <section id="layers-panel">
+          <div class="panel-head">
+            <h2>Layers</h2>
+            <span class="spacer"></span>
+            <button id="layer-add" class="icon" data-icon="plus" title="New tile layer"></button>
+            <button id="layer-add-image" class="icon" data-icon="image" title="New image layer"></button>
+            <button id="layer-add-objects" class="icon" data-icon="object" title="New object layer"></button>
+            <button id="layer-duplicate" class="icon" data-icon="duplicate" title="Duplicate"></button>
+            <button id="layer-delete" class="icon" data-icon="trash" title="Delete"></button>
+          </div>
+          <ul id="layer-list"></ul>
+          <div id="layer-props" class="form"></div>
+        </section>
+        <section id="tool-panel" class="form"></section>
+        <section id="palette-panel">
+          <div class="panel-head">
+            <h2 id="palette-title">Tiles</h2>
+            <span class="spacer"></span>
+            <label class="toggle"><input type="checkbox" id="palette-behaviors" /><span>Behaviors</span></label>
+            <select id="palette-zoom">
+              <option value="1">1×</option>
+              <option value="2">2×</option>
+              <option value="3">3×</option>
+            </select>
+          </div>
+          <div id="palette-scroll"><canvas id="palette"></canvas></div>
+        </section>
+        <section id="inspector" class="form"></section>
+      </aside>
+    </main>
+
+    <footer id="statusbar">
+      <span id="status-msg"></span>
+      <span class="spacer"></span>
+      <span id="status-pos"></span>
+    </footer>
+
+    <dialog id="dialog"></dialog>
+    <div id="toasts"></div>
+
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>

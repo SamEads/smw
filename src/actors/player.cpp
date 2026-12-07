@@ -5,6 +5,7 @@
 #include "skidsmoke.h"
 #include "mathhelper.h"
 
+#include <algorithm>
 #include <string>
 
 #define FIX (1.0f / 60.0f) *
@@ -53,6 +54,11 @@ Player::Player(Room *room, const Game& game) : PhysicsEntity(room)
 #include <iostream>
 void Player::step()
 {
+    // Enemies step before the player; by now they've all checked this frame.
+    jumpedOnEnemyThisFrame = false;
+    if (flashCounter > 0.0f)
+        flashCounter -= 1.0f;
+
     if (Keys::pressed(sf::Keyboard::Scancode::LShift))
     {
         setCharacter(character == PlayerCharacter::MARIO ?
@@ -97,6 +103,32 @@ void Player::step()
     walkingAgainstWall = (isAtWall() || wasAtWall) && direction != 0;
 }
 
+void Player::carryOverFrom(const Player& other)
+{
+    PhysicsEntity::carryOverFrom(other);
+    direction = other.direction;
+    facingDirection = other.facingDirection;
+    p_meter = other.p_meter;
+    jumping = other.jumping;
+    spinJumping = other.spinJumping;
+    jumpingWithFullPMeter = other.jumpingWithFullPMeter;
+    ducking = other.ducking;
+    lookingUp = other.lookingUp;
+    sliding = other.sliding;
+    doSlideAnimation = other.doSlideAnimation;
+    walkingAgainstWall = other.walkingAgainstWall;
+    inAirFromDiagonalPipe = other.inAirFromDiagonalPipe;
+    jumpedOnEnemyThisFrame = other.jumpedOnEnemyThisFrame;
+    consecutiveBounces = other.consecutiveBounces;
+    shouldKeepJumpState = other.shouldKeepJumpState;
+    canJump = other.canJump;
+    flashCounter = other.flashCounter;
+    smokeTimer = other.smokeTimer;
+    scuttleTimer = other.scuttleTimer;
+    altScuttleTimer = other.altScuttleTimer;
+    leaveGroundSpeed = other.leaveGroundSpeed;
+}
+
 void Player::setCharacter(PlayerCharacter newCharacter)
 {
     character = newCharacter;
@@ -112,7 +144,37 @@ void Player::draw(sf::RenderTarget &target, float interp)
 {
     float xx = MathHelper::pixelLerp(xPrevious, x, interp);
     float yy = MathHelper::pixelLerp(yPrevious, y, interp);
+    // Flicker while invincible after a hit.
+    if (invincible() && static_cast<int>(flashCounter) / 2 % 2 == 0)
+        return;
     sprite.draw(target, xx, yy + 1.0f);
+}
+
+void Player::bounceOffEnemy(bool spin)
+{
+    // SMW's speeds: a spin kill barely slows the fall; a stomp bounces, more
+    // with the jump button held.
+    constexpr float SPIN_BOUNCE = -0.5f;
+    constexpr float STOMP_BOUNCE = -3.0f;
+    constexpr float STOMP_BOUNCE_HELD = -5.5f;
+    constexpr int KICK_SOUNDS = 8;
+
+    const bool jumpHeld = Keys::held(sf::Keyboard::Scancode::X) || Keys::held(sf::Keyboard::Scancode::C);
+    vspd = spin ? SPIN_BOUNCE : (jumpHeld ? STOMP_BOUNCE_HELD : STOMP_BOUNCE);
+    jumping = true;
+    jumpedOnEnemyThisFrame = true;
+    ++consecutiveBounces;
+    if (!spin)
+        Sound::play("sounds/kick" + std::to_string(std::min(consecutiveBounces, KICK_SOUNDS)) + ".wav");
+}
+
+void Player::hurt()
+{
+    constexpr float INVINCIBLE_FRAMES = 120.0f;
+    if (invincible())
+        return;
+    flashCounter = INVINCIBLE_FRAMES;
+    Sound::play("sounds/pipe-power-down.wav");
 }
 
 void Player::onCeilingHit()

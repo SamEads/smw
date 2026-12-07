@@ -1,116 +1,86 @@
 #include "tilemaplayer.h"
-#include "textures.h"
-#include "room.h"
-#include "enums.h"
 
 #include <algorithm>
-#include <SFML/Graphics.hpp>
 
-constexpr int TILE_SIZE = 16;
+#include "project.h"
+#include "textures.h"
+#include "tiles.h"
 
-void TilemapLayerChunk::build(int tilesX)
+namespace
 {
-    vertices.clear();
+    // Tiles per chunk side; chunks outside the view aren't drawn.
+    constexpr int CHUNK_TILES = 16;
+}
 
-    // 6 vertices per visible tile
-    vertices.resize(
-        std::count_if(values.begin(), values.end(),
-            [](int value)
-            {
-                return value != 0;
-            }) * 6
-    );
+TilemapLayer::TilemapLayer(Room* room, const TilesetInfo& tileset, const std::string& theme,
+    int columns, int rows, std::vector<std::uint32_t> tiles, int tileSize)
+    : GameObject(room), tilesetName(tileset.name), theme(theme), columns(columns), rows(rows),
+      tileSize(tileSize), tiles(std::move(tiles)), texturePath(tileset.texturePath(theme))
+{
+    x = y = xPrevious = yPrevious = 0.0f;
+    build(tileset.columns);
+}
 
-    std::size_t vertexIndex = 0;
+std::uint32_t TilemapLayer::at(int column, int row) const
+{
+    if (column < 0 || row < 0 || column >= columns || row >= rows)
+        return 0;
+    return tiles[static_cast<size_t>(row) * columns + column];
+}
 
-    for (int i = 0; i < static_cast<int>(values.size()); ++i)
+void TilemapLayer::build(int tilesetColumns)
+{
+    const float size = static_cast<float>(tileSize);
+    // Destination corners of a tile, in the order the two triangles use them.
+    const sf::Vector2f corners[6] = { { 0, 0 }, { size, 0 }, { size, size }, { 0, 0 }, { size, size }, { 0, size } };
+
+    for (int chunkRow = 0; chunkRow < rows; chunkRow += CHUNK_TILES)
     {
-        int tile = values[i];
+        for (int chunkColumn = 0; chunkColumn < columns; chunkColumn += CHUNK_TILES)
+        {
+            Chunk chunk;
+            chunk.bounds = sf::FloatRect({ chunkColumn * size, chunkRow * size }, { CHUNK_TILES * size, CHUNK_TILES * size });
 
-        if (tile == 0)
-            continue;
+            for (int row = chunkRow; row < std::min(rows, chunkRow + CHUNK_TILES); ++row)
+            {
+                for (int column = chunkColumn; column < std::min(columns, chunkColumn + CHUNK_TILES); ++column)
+                {
+                    std::uint32_t value = at(column, row);
+                    if (Tile::isEmpty(value))
+                        continue;
 
-        --tile;
+                    int index = Tile::index(value);
+                    sf::Vector2f source(static_cast<float>(index % tilesetColumns) * size,
+                        static_cast<float>(index / tilesetColumns) * size);
+                    sf::Vector2f origin(column * size, row * size);
 
-        const int tileX = i % width;
-        const int tileY = i / width;
+                    for (const sf::Vector2f& corner : corners)
+                    {
+                        sf::Vertex vertex;
+                        vertex.position = origin + corner;
+                        // The texel that lands on this corner once the tile is oriented.
+                        vertex.texCoords = source + Tile::inverseTransform(corner, value, size);
+                        chunk.vertices.append(vertex);
+                    }
+                }
+            }
 
-        const float worldX = static_cast<float>((x + tileX) * TILE_SIZE);
-        const float worldY = static_cast<float>((y + tileY) * TILE_SIZE);
-
-        const int texX = tile % tilesX;
-        const int texY = tile / tilesX;
-
-        const float u = static_cast<float>(texX * TILE_SIZE);
-        const float v = static_cast<float>(texY * TILE_SIZE);
-
-        auto* quad = &vertices[vertexIndex];
-
-        // Triangle 1
-        quad[0].position = { worldX,             worldY };
-        quad[1].position = { worldX + TILE_SIZE, worldY };
-        quad[2].position = { worldX + TILE_SIZE, worldY + TILE_SIZE };
-
-        // Triangle 2
-        quad[3].position = { worldX,             worldY };
-        quad[4].position = { worldX + TILE_SIZE, worldY + TILE_SIZE };
-        quad[5].position = { worldX,             worldY + TILE_SIZE };
-
-        quad[0].texCoords = { u,             v };
-        quad[1].texCoords = { u + TILE_SIZE, v };
-        quad[2].texCoords = { u + TILE_SIZE, v + TILE_SIZE };
-
-        quad[3].texCoords = { u,             v };
-        quad[4].texCoords = { u + TILE_SIZE, v + TILE_SIZE };
-        quad[5].texCoords = { u,             v + TILE_SIZE };
-
-        vertexIndex += 6;
+            if (chunk.vertices.getVertexCount() > 0)
+                chunks.push_back(std::move(chunk));
+        }
     }
-}
-
-TilemapLayer::TilemapLayer(Room* room)
-    : GameObject(room)
-{
-}
-
-void TilemapLayer::buildChunks()
-{
-    const sf::Texture& tex = Textures::get("tiles/ground.png");
-    const int tilesX = static_cast<int>(tex.getSize().x) / TILE_SIZE;
-
-    for (auto& chunk : chunks)
-        chunk.build(tilesX);
 }
 
 void TilemapLayer::draw(sf::RenderTarget& target, float interp)
 {
-    const sf::Texture& tex = Textures::get("tiles/ground.png");
-
-    const float camX = room->camX;
-    const float camY = room->camY;
+    const sf::View& view = target.getView();
+    sf::FloatRect visible(view.getCenter() - view.getSize() / 2.0f, view.getSize());
 
     sf::RenderStates states;
-    states.texture = &tex;
-
-    for (const auto& chunk : chunks)
+    states.texture = &Textures::get(texturePath);
+    for (const Chunk& chunk : chunks)
     {
-        const float left   = static_cast<float>(chunk.x * TILE_SIZE);
-        const float top    = static_cast<float>(chunk.y * TILE_SIZE);
-        const float right  = left + chunk.width * TILE_SIZE;
-        const float bottom = top + chunk.height * TILE_SIZE;
-
-        if (right < camX - 16)
-            continue;
-
-        if (left > camX + GAME_WIDTH + 16)
-            continue;
-
-        if (bottom < camY - 16)
-            continue;
-
-        if (top > camY + GAME_HEIGHT + 16)
-            continue;
-
-        target.draw(chunk.vertices, states);
+        if (chunk.bounds.findIntersection(visible))
+            target.draw(chunk.vertices, states);
     }
 }

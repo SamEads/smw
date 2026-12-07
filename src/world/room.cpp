@@ -11,7 +11,6 @@
 Room::Room(Game* game) : game(game)
 {
     timerDecrementer = 45;
-    levelTime = 300;
 }
 
 std::vector<const Solid*> Room::queryCollisions(const sf::FloatRect& area) const
@@ -74,6 +73,33 @@ namespace
     constexpr int CAMERA_SWING_EASE = 1;
 }
 
+void Room::carryOverFrom(const Room& previous)
+{
+    // Keep the clock running unless the time limit itself was edited.
+    if (previous.timeLimit == timeLimit)
+    {
+        levelTime = previous.levelTime;
+        timerDecrementer = previous.timerDecrementer;
+    }
+    qblockAnimationFrame = previous.qblockAnimationFrame;
+
+    if (player && previous.player)
+        player->carryOverFrom(*previous.player);
+
+    camX = previous.camX;
+    camY = previous.camY;
+    prevCamX = previous.prevCamX;
+    prevCamY = previous.prevCamY;
+    internalCamY = previous.internalCamY;
+    camSide = previous.camSide;
+    camLead = previous.camLead;
+    prevCamLead = previous.prevCamLead;
+    camSwinging = previous.camSwinging;
+    camSwingVelocity = previous.camSwingVelocity;
+    destinationY = previous.destinationY;
+    followingDown = previous.followingDown;
+}
+
 void Room::step()
 {
     prevCamX = camX;
@@ -82,13 +108,13 @@ void Room::step()
     if (qblockAnimationFrame >= 4.0f)
         qblockAnimationFrame -= 4.0f;
 
-    timerDecrementer--;
-    if (timerDecrementer == 0)
+    if (timeLimit > 0 && --timerDecrementer == 0)
     {
         timerDecrementer = 45;
         if (levelTime > 0)
             levelTime--;
     }
+    updateSpawns();
     for (auto& o : objects)
     {
         o->xPrevious = o->x;
@@ -111,6 +137,13 @@ void Room::step()
     queuedAdd.clear();
     for (auto& o : queuedFree)
     {
+        if (o->spawnId >= 0)
+        {
+            SpawnPoint& spawn = spawns[static_cast<size_t>(o->spawnId)];
+            spawn.state = SpawnPoint::State::Dead;
+            spawn.object = nullptr;
+            o->spawnId = -1;
+        }
         auto find = std::find_if(objects.begin(), objects.end(), [&o](const auto& check)
         {
             return check.get() == o; 
@@ -319,9 +352,13 @@ void Room::draw(sf::RenderTarget &target, float interp)
         float szHalfTimer = timerSpriteSize / 2.0f;
         timerWeight = std::floorf(GAME_WIDTH / 2.0f) + std::floorf(GAME_WIDTH / 5.7f) - szHalfTimer;
     }
-    timeSpr.setPosition({ timerWeight, yAnchor + 6 });
-    target.draw(timeSpr);
-    Font::SMALL.draw(std::to_string(levelTime), target, timerWeight + 24, yAnchor + 14, { 252, 220, 114 }, Font::Alignment::RIGHT);
+    if (timeLimit > 0)
+    {
+        timeSpr.setPosition({ timerWeight, yAnchor + 6 });
+        target.draw(timeSpr);
+        Font::SMALL.draw(std::to_string(levelTime), target, timerWeight + 24, yAnchor + 14, { 252, 220, 114 },
+            Font::Alignment::RIGHT);
+    }
 
     float coinsWeight = GAME_WIDTH - (GAME_WIDTH / 4.0f) + 48;
     coinsSpr.setPosition({ coinsWeight - 40, yAnchor + 6 });
@@ -354,5 +391,62 @@ void Room::addObject(std::unique_ptr<GameObject> gameObject)
 
 void Room::queueFree(GameObject* gameObject)
 {
-    queuedFree.push_back(gameObject);
+    if (std::find(queuedFree.begin(), queuedFree.end(), gameObject) == queuedFree.end())
+        queuedFree.push_back(gameObject);
+}
+
+namespace
+{
+    // How far past the screen edge a spawn point brings its object into play.
+    constexpr float SPAWN_MARGIN = 32.0f;
+}
+
+void Room::updateSpawns()
+{
+    for (size_t i = 0; i < spawns.size(); ++i)
+    {
+        SpawnPoint& spawn = spawns[i];
+        if (spawn.state != SpawnPoint::State::Waiting)
+            continue;
+        const bool inRange = spawn.x >= camX - SPAWN_MARGIN && spawn.x <= camX + GAME_WIDTH + SPAWN_MARGIN;
+        if (!inRange)
+            spawn.armed = true;
+        else if (spawn.armed)
+            spawnNow(i);
+    }
+}
+
+GameObject* Room::spawnNow(size_t index)
+{
+    SpawnPoint& spawn = spawns.at(index);
+    if (spawn.state != SpawnPoint::State::Waiting)
+        return spawn.object;
+    GameObject* object = spawn.create(*this);
+    if (!object)
+        return nullptr;
+    object->spawnId = static_cast<int>(index);
+    spawn.state = SpawnPoint::State::InPlay;
+    spawn.object = object;
+    return object;
+}
+
+void Room::despawn(GameObject* gameObject)
+{
+    if (gameObject->spawnId >= 0)
+    {
+        SpawnPoint& spawn = spawns[static_cast<size_t>(gameObject->spawnId)];
+        spawn.state = SpawnPoint::State::Waiting;
+        spawn.armed = false;
+        spawn.object = nullptr;
+        gameObject->spawnId = -1;
+    }
+    queueFree(gameObject);
+}
+
+void Room::handOff(GameObject* from, GameObject* to)
+{
+    to->spawnId = from->spawnId;
+    from->spawnId = -1;
+    if (to->spawnId >= 0)
+        spawns[static_cast<size_t>(to->spawnId)].object = to;
 }

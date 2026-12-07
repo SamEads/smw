@@ -11,6 +11,8 @@ class Player : public PhysicsEntity
 public:
     Player(Room* room, const Game& game);
     void setCharacter(PlayerCharacter newCharacter);
+    // Hot reload: takes over the other player's whole movement state.
+    void carryOverFrom(const Player& other);
 
 private:
     void handleDirection();
@@ -124,7 +126,8 @@ public:
     // is mario allowed to jump
     bool canJump = true;
 
-    // used for timing the flashing animation when the player goes owieee
+    // used for timing the flashing animation when the player goes owieee:
+    // frames of invincibility left after being hurt
     float flashCounter = 0.0f;
 
     int smokeTimer = 0;
@@ -142,6 +145,11 @@ public:
 
 public:
     bool isPMeterFull();
+    // Landed on an enemy: bounce up (higher with jump held) and count the combo.
+    void bounceOffEnemy(bool spin);
+    // Touched something harmful. Ignored while still flashing from the last hit.
+    void hurt();
+    bool invincible() const { return flashCounter > 0.0f; }
 
 protected:
     void onCeilingHit() override;
