@@ -29,6 +29,12 @@ public:
     virtual void step() {}
     virtual void postStep() {}
     virtual void draw(sf::RenderTarget& target, float interp) {}
+    // How the level editor shows it, where it's placed: the same as the game
+    // unless overridden, to add what only an editor needs to see (a path it
+    // will travel, an area it covers) or to show something the game doesn't
+    // draw at all. Called on an object that has just been made and never
+    // stepped, so it has to be drawable straight from its constructor.
+    virtual void drawInEditor(sf::RenderTarget& target) { draw(target, 1.0f); }
     virtual bool getWorldBounds(sf::FloatRect& bounds) const { return false; }
     virtual ObjectCategory getCategory() const { return ObjectCategory::WORLD; }
 };

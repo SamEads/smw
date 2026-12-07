@@ -1,5 +1,7 @@
 // assets/project.json, plus image loading for tilesets and object sprites.
 
+import { api } from "./api.js";
+
 const images = new Map();
 let onImageLoad = () => {};
 
@@ -70,9 +72,59 @@ function recolor(img, palette, row) {
   return canvas;
 }
 
+// Pictures of objects as the game itself draws them, from the editor
+// application (see objectPreview in editor/app/main.cpp). An object's picture
+// depends on its type and fields, not on where it is.
+//   key -> { img, ox, oy, body: { x, y, w, h } }, or "loading", or "none"
+const previews = new Map();
+// False once the backend turns out not to make them (editor/server.py).
+let previewsAvailable = true;
+
+function previewKey(object) {
+  const { x, y, depth, ...rest } = object;
+  return JSON.stringify(Object.fromEntries(Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : 1))));
+}
+
+async function fetchPreview(key) {
+  const data = await api.preview(JSON.parse(key)).catch(() => ({ empty: true }));
+  if (data === null) {
+    previewsAvailable = false;
+    previews.clear();
+    onImageLoad("previews");
+    return;
+  }
+  if (!data.png) {
+    // (A picture it had stays, if the game can't draw this any more.)
+    if (typeof previews.get(key) !== "object") previews.set(key, "none");
+    onImageLoad(key);
+    return;
+  }
+  const img = new Image();
+  img.onload = () => {
+    const [bx, by, w, h] = data.body;
+    previews.set(key, { img, ox: data.origin[0], oy: data.origin[1], body: { x: bx, y: by, w, h } });
+    onImageLoad(key);
+  };
+  img.src = data.png;
+}
+
+// The game's picture of an object, or null while it's loading, if the game
+// draws nothing for it, or if the backend doesn't make pictures.
+export function objectPreview(object) {
+  if (!previewsAvailable) return null;
+  const key = previewKey(object);
+  const found = previews.get(key);
+  if (found === undefined) {
+    previews.set(key, "loading");
+    fetchPreview(key);
+  }
+  return typeof found === "object" ? found : null;
+}
+
 // Re-fetches every image (e.g. a tileset PNG edited in Aseprite), swapping
 // each in once its new copy has loaded, so nothing blinks out meanwhile.
 export function refreshImages() {
+  if (previewsAvailable && previews.size) api.refresh().then(() => [...previews.keys()].forEach(fetchPreview));
   for (const [path, old] of images) {
     const fresh = new Image();
     fresh.onload = () => {

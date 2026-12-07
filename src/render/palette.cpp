@@ -59,9 +59,23 @@ void main()
     }
 }
 
+namespace
+{
+    std::unordered_map<std::string, std::unique_ptr<Palette>>& loadedPalettes()
+    {
+        static std::unordered_map<std::string, std::unique_ptr<Palette>> palettes;
+        return palettes;
+    }
+}
+
+void Palette::clear()
+{
+    loadedPalettes().clear();
+}
+
 const Palette& Palette::get(const std::string& res)
 {
-    static std::unordered_map<std::string, std::unique_ptr<Palette>> palettes;
+    auto& palettes = loadedPalettes();
 
     auto it = palettes.find(res);
     if (it != palettes.end())

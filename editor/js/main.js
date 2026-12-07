@@ -80,7 +80,13 @@ class Editor {
   // ------------------------------------------------------------ startup
 
   async start() {
-    setImageLoadHandler(() => {
+    setImageLoadHandler((what) => {
+      // (An object's picture arriving only concerns objects.)
+      if (what.startsWith("{") || what === "previews") {
+        this.render();
+        if (this.mode === "objects") this.ui.refreshToolPanel();
+        return;
+      }
       this.renderer.invalidateAll();
       this.render();
       this.ui.drawPalette();

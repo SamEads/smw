@@ -27,6 +27,10 @@ public:
     // Its name as an area, which is what pipes and doors call it: the file
     // name without ".json".
     std::string name() const { return path.stem().string(); }
+    // Makes the object a level file describes ({ "type", "x", "y", ... }) here
+    // and now, whether or not its type waits for the camera. nullptr if the
+    // type is unknown or isn't an object in the room (player_start).
+    GameObject* place(const nlohmann::json& object);
     // The pipe or door with that name, or nullptr.
     Warp* entrance(const std::string& name) const;
 

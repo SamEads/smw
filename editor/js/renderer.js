@@ -1,7 +1,7 @@
 // Draws the level view: background, tile layers and objects in depth order
 // (like the game: higher depth is further back), then the editor overlays.
 
-import { image, ready } from "./project.js";
+import { image, objectPreview, ready } from "./project.js";
 import { ORIENTATION, isEmpty, orientationMatrix, tileIndex } from "./tiles.js";
 
 const CHUNK = 16; // tiles per cached chunk side
@@ -234,10 +234,15 @@ export class Renderer {
 
   drawObject(object, world, selected) {
     const ctx = this.ctx;
-    const sprite = this.editor.project.objectSprite(object.type, object);
+    // The game's own picture of it, if the backend makes those; else the
+    // sprite project.json names for the type.
+    const preview = objectPreview(object);
+    const sprite = preview ? null : this.editor.project.objectSprite(object.type, object);
     world();
     const box = this.objectBounds(object);
-    if (sprite && ready(sprite.img)) {
+    if (preview) {
+      ctx.drawImage(preview.img, object.x - preview.ox, object.y - preview.oy);
+    } else if (sprite && ready(sprite.img)) {
       ctx.drawImage(sprite.img, sprite.sx, sprite.sy, sprite.w, sprite.h, object.x - sprite.ox, object.y - sprite.oy, sprite.w, sprite.h);
     } else if (this.editor.project.objectZone(object.type)) {
       this.drawZone(object, box);
@@ -313,6 +318,8 @@ export class Renderer {
 
   // World-space box an object occupies (for picking and outlines).
   objectBounds(object) {
+    const preview = objectPreview(object);
+    if (preview) return { x: object.x + preview.body.x, y: object.y + preview.body.y, w: preview.body.w, h: preview.body.h };
     const zone = this.editor.project.objectZone(object.type);
     if (zone) return { x: object.x, y: object.y, w: zone.w, h: zone.h };
     const sprite = this.editor.project.objectSprite(object.type);

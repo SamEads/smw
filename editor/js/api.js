@@ -27,6 +27,15 @@ export const api = {
     if (!response.ok) throw new Error("can't open assets/project.json");
     return response.json();
   },
+  // How the game draws an object: { png, origin, body }, { empty: true }, or
+  // null from a backend that can't say (editor/server.py).
+  async preview(object) {
+    const response = await fetch(`/api/preview?object=${encodeURIComponent(JSON.stringify(object))}`, { headers: { "X-Editor": "1" } });
+    if (response.status === 404) return null;
+    return response.json().catch(() => ({ empty: true }));
+  },
+  // Art changed on disk: the backend should read it again.
+  refresh: () => request("POST", "/api/refresh").catch(() => null),
   saveLevel: (name, text) => request("PUT", `/api/levels/${encodeURIComponent(name)}`, text),
   saveProject: (text) => request("PUT", "/api/project", text),
   play: (level, at) => request("POST", "/api/play", at ? { level, x: at.x, y: at.y } : { level }),

@@ -329,6 +329,15 @@ void Level::load(const nlohmann::json& data)
     checkWarps();
 }
 
+GameObject* Level::place(const nlohmann::json& object)
+{
+    auto found = objectTypes().find(object.value("type", ""));
+    if (found == objectTypes().end())
+        return nullptr;
+    Project::get().checkObject(object);
+    return found->second.create(*this, object, object.value("x", 0.0f), object.value("y", 0.0f));
+}
+
 Warp* Level::entrance(const std::string& name) const
 {
     for (const auto& object : objects)

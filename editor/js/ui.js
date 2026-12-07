@@ -2,7 +2,7 @@
 // inspector (tile behaviors / objects / shapes), level settings, help.
 
 import { api } from "./api.js";
-import { image, ready } from "./project.js";
+import { image, objectPreview, ready } from "./project.js";
 import { drawTile } from "./renderer.js";
 import { makeStamp } from "./stamp.js";
 import { TOOLS } from "./tools.js";
@@ -435,6 +435,14 @@ export class UI {
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const preview = objectPreview({ type });
+    if (preview) {
+      // The game's picture of it, without anything only the editor shows.
+      const { body, img, ox, oy } = preview;
+      const scale = Math.min(canvas.width / body.w, canvas.height / body.h, 2);
+      ctx.drawImage(img, ox + body.x, oy + body.y, body.w, body.h, (canvas.width - body.w * scale) / 2, (canvas.height - body.h * scale) / 2, body.w * scale, body.h * scale);
+      return;
+    }
     const zone = this.editor.project.objectZone(type);
     if (zone) {
       // A zone has no picture: show its shape.

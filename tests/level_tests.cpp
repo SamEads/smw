@@ -41,6 +41,8 @@
 #include "shard.h"
 #include "shell.h"
 #include "sineqblock.h"
+#include "sprite.h"
+#include "textures.h"
 #include "warp.h"
 #include "skidsmoke.h"
 #include "smallstars.h"
@@ -2179,6 +2181,78 @@ namespace
         }
     }
 
+    // What the level editor's backend relies on: making a single object from
+    // its level data, the editor's view of an object, and dropping cached art.
+    void testEditorSupport()
+    {
+        Game game;
+        Level level(levelData(16, 16), &game);
+        auto* koopa = dynamic_cast<Koopa*>(level.place({ { "type", "koopa" }, { "x", 96 }, { "y", 96 }, { "color", "red" } }));
+        check(koopa && koopa->x == 96.0f && koopa->y == 96.0f && koopa->paletteRow() == 1,
+            "place() makes a waiting kind of object at once, with its fields");
+        check(level.place({ { "type", "nonsense" }, { "x", 0 }, { "y", 0 } }) == nullptr, "an unknown type makes nothing");
+        check(level.place({ { "type", "player_start" }, { "x", 40 }, { "y", 40 } }) == nullptr, "nor does player_start, which isn't an object");
+        bool refused = false;
+        try
+        {
+            level.place({ { "type", "koopa" }, { "x", 0 }, { "y", 0 }, { "color", "purple" } });
+        }
+        catch (const std::exception&)
+        {
+            refused = true;
+        }
+        check(refused, "a field value the type doesn't offer is refused");
+
+        // drawInEditor: the same as draw() unless overridden; the orbiting block adds its path.
+        auto drawn = [](GameObject& object, bool editor) {
+            sf::RenderTexture target({ 192, 192 });
+            target.clear(sf::Color::Transparent);
+            if (editor)
+                object.drawInEditor(target);
+            else
+                object.draw(target, 1.0f);
+            target.display();
+            const sf::Image image = target.getTexture().copyToImage();
+            int pixels = 0;
+            for (unsigned y = 0; y < image.getSize().y; ++y)
+                for (unsigned x = 0; x < image.getSize().x; ++x)
+                    pixels += image.getPixel({ x, y }).a > 0;
+            return pixels;
+        };
+        if (koopa)
+            check(drawn(*koopa, true) == drawn(*koopa, false) && drawn(*koopa, false) > 50, "a koopa looks the same in the editor as in the game");
+        GameObject* orbiting = level.place({ { "type", "sineqblock" }, { "x", 96 }, { "y", 96 } });
+        if (check(orbiting != nullptr, "place() makes an orbiting block"))
+            check(drawn(*orbiting, false) > 200 && drawn(*orbiting, true) > drawn(*orbiting, false) + 100,
+                "the orbiting block draws its path as well, in the editor only (%d px vs %d)", drawn(*orbiting, true), drawn(*orbiting, false));
+    }
+
+    // The editor drops cached art when files change on disk (only ever with
+    // nothing alive that was drawn from it): everything loads again afterwards.
+    void testForgettingArt()
+    {
+        Sprite::forgetAll();
+        Palette::clear();
+        Textures::clear();
+        Game game;
+        Level level(GetAssetDirectory("levels/test.json"), &game);
+        auto* koopa = dynamic_cast<Koopa*>(level.place({ { "type", "koopa" }, { "x", 96 }, { "y", 96 }, { "color", "blue" } }));
+        sf::RenderTexture target({ 192, 192 });
+        target.clear(sf::Color::Transparent);
+        if (check(koopa != nullptr, "objects can be made after the art was forgotten"))
+            koopa->draw(target, 1.0f);
+        target.display();
+        const sf::Image image = target.getTexture().copyToImage();
+        int blue = 0;
+        for (unsigned y = 0; y < image.getSize().y; ++y)
+            for (unsigned x = 0; x < image.getSize().x; ++x)
+            {
+                const sf::Color pixel = image.getPixel({ x, y });
+                blue += pixel.a > 0 && pixel.b > 200 && pixel.r < 100;
+            }
+        check(blue > 0, "and are drawn, palette and all (%d blue px)", blue);
+    }
+
     void testImageLayers()
     {
         Game game;
@@ -2372,6 +2446,7 @@ namespace
 std::vector<test::TestCase> test::levelTests()
 {
     return {
+        { "forgetting_art", testForgettingArt },
         { "tile_transform", testTileTransform },
         { "tile_orientation_rendering", testTileOrientationRendering },
         { "tile_collision", testTileCollision },
@@ -2392,6 +2467,7 @@ std::vector<test::TestCase> test::levelTests()
         { "blue_block", testBlueBlock },
         { "object_fields", testObjectFields },
         { "pipes_and_doors", testWarps },
+        { "editor_support", testEditorSupport },
         { "image_layers", testImageLayers },
         { "music_and_time", testMusicAndTime },
     };

@@ -28,9 +28,20 @@ namespace
     }
 }
 
+std::unordered_map<std::string, std::shared_ptr<const Sprite::Definition>>& Sprite::definitions()
+{
+    static std::unordered_map<std::string, std::shared_ptr<const Definition>> loaded;
+    return loaded;
+}
+
+void Sprite::forgetAll()
+{
+    definitions().clear();
+}
+
 void Sprite::load(const std::filesystem::path& path)
 {
-    static std::unordered_map<std::string, std::shared_ptr<const Definition>> definitions;
+    auto& definitions = Sprite::definitions();
 
     const std::string key = path.lexically_normal().generic_string();
     auto found = definitions.find(key);

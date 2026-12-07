@@ -35,9 +35,15 @@
 #include <unistd.h>
 #endif
 
+#include <SFML/Graphics.hpp>
+
 #include "game.h"
 #include "level.h"
+#include "palette.h"
+#include "player.h"
 #include "project.h"
+#include "sprite.h"
+#include "textures.h"
 
 #ifdef SMW_EDITOR_WINDOW
 #include "webview/webview.h"
@@ -189,6 +195,118 @@ namespace
         return { { "ran", true }, { "ok", ok }, { "message", message } };
     }
 
+    std::string base64(const std::vector<std::uint8_t>& bytes)
+    {
+        static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        std::string text;
+        text.reserve((bytes.size() + 2) / 3 * 4);
+        for (size_t i = 0; i < bytes.size(); i += 3)
+        {
+            const std::uint32_t chunk = (bytes[i] << 16) | (i + 1 < bytes.size() ? bytes[i + 1] << 8 : 0) |
+                (i + 2 < bytes.size() ? bytes[i + 2] : 0);
+            text += digits[(chunk >> 18) & 63];
+            text += digits[(chunk >> 12) & 63];
+            text += i + 1 < bytes.size() ? digits[(chunk >> 6) & 63] : '=';
+            text += i + 2 < bytes.size() ? digits[chunk & 63] : '=';
+        }
+        return text;
+    }
+
+    // The smallest box around everything drawn in an image; no size if nothing was.
+    sf::IntRect drawnBox(const sf::Image& image)
+    {
+        const sf::Vector2i size(image.getSize());
+        int left = size.x, top = size.y, right = -1, bottom = -1;
+        for (int y = 0; y < size.y; ++y)
+            for (int x = 0; x < size.x; ++x)
+                if (image.getPixel({ static_cast<unsigned>(x), static_cast<unsigned>(y) }).a > 0)
+                {
+                    left = std::min(left, x);
+                    top = std::min(top, y);
+                    right = std::max(right, x);
+                    bottom = std::max(bottom, y);
+                }
+        return right < left ? sf::IntRect() : sf::IntRect({ left, top }, { right - left + 1, bottom - top + 1 });
+    }
+
+    // A picture of an object as the game draws it (GameObject::drawInEditor),
+    // for the editor to show where the object is placed:
+    //
+    //   { png: a data URL, origin: [x, y], body: [x, y, w, h] }
+    //
+    // `origin` is the pixel of the picture that sits at the object's x, y.
+    // `body` is the box, relative to the object's x, y, that the object
+    // itself covers: what the game draws, without anything only the editor
+    // shows. { empty: true } if nothing is drawn (a pipe, a door).
+    //
+    // The object is made in a small empty level, drawn once and thrown away;
+    // it never takes a step.
+    json objectPreview(const json& object)
+    {
+        // Room around the object on every side; it's placed in the middle.
+        constexpr int REACH = 96;
+        const sf::Vector2f spot(REACH, REACH);
+
+        std::lock_guard<std::mutex> lock(gameCode);
+        Game game;
+        Level level(json{ { "version", 1 }, { "size", { 16, 16 } },
+            { "layers", { { { "name", "objects" }, { "objects", { { { "type", "player_start" }, { "x", 0 }, { "y", 0 } } } } } } } }, &game);
+        json placed = object;
+        placed["x"] = spot.x;
+        placed["y"] = spot.y;
+        GameObject* made = level.place(placed);
+        if (!made && object.value("type", "") == "player_start")
+        {
+            // Not an object of its own: it's where the player stands.
+            made = level.player;
+            made->x = made->xPrevious = spot.x;
+            made->y = made->yPrevious = spot.y;
+        }
+        if (!made)
+            return { { "empty", true } };
+
+        sf::RenderTexture target({ 2 * REACH, 2 * REACH });
+        auto picture = [&](bool forEditor)
+        {
+            target.clear(sf::Color::Transparent);
+            if (forEditor)
+                made->drawInEditor(target);
+            else
+                made->draw(target, 1.0f);
+            target.display();
+            return target.getTexture().copyToImage();
+        };
+        const sf::Image shown = picture(true);
+        const sf::IntRect whole = drawnBox(shown);
+        if (whole.size.x <= 0)
+            return { { "empty", true } };
+        // What the game itself draws is the object's body; if that's nothing, all of it is.
+        sf::IntRect body = drawnBox(picture(false));
+        if (body.size.x <= 0)
+            body = whole;
+
+        sf::Image cropped(sf::Vector2u(whole.size), sf::Color::Transparent);
+        if (!cropped.copy(shown, { 0, 0 }, whole))
+            throw std::runtime_error("couldn't crop the preview");
+        const auto png = cropped.saveToMemory("png");
+        if (!png)
+            throw std::runtime_error("couldn't encode the preview");
+        return {
+            { "png", "data:image/png;base64," + base64(*png) },
+            { "origin", { REACH - whole.position.x, REACH - whole.position.y } },
+            { "body", { body.position.x - REACH, body.position.y - REACH, body.size.x, body.size.y } },
+        };
+    }
+
+    // Art changed on disk: read it again next time.
+    void forgetArt()
+    {
+        std::lock_guard<std::mutex> lock(gameCode);
+        Sprite::forgetAll();
+        Palette::clear();
+        Textures::clear();
+    }
+
     // Starts the game on a level and leaves it running on its own.
     bool launchGame(const std::vector<std::string>& arguments)
     {
@@ -288,6 +406,29 @@ namespace
             }
             std::sort(files.begin(), files.end());
             sendJson(response, { { "files", files } });
+        });
+
+        // ?object=<the object's JSON>: how the game draws it (see objectPreview).
+        server.Get("/api/preview", [](const Request& request, Response& response)
+        {
+            const json object = json::parse(request.get_param_value("object"), nullptr, false);
+            if (!object.is_object() || !object.value("type", json()).is_string())
+                return sendError(response, 400, "object: not an object with a type");
+            try
+            {
+                sendJson(response, objectPreview(object));
+            }
+            catch (const std::exception& error)
+            {
+                // (A field value its type doesn't offer, say.)
+                sendError(response, 400, error.what());
+            }
+        });
+
+        server.Post("/api/refresh", [](const Request&, Response& response)
+        {
+            forgetArt();
+            sendJson(response, { { "refreshed", true } });
         });
 
         server.Put("/api/project", [](const Request& request, Response& response)

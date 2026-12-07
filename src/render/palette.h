@@ -28,6 +28,9 @@ public:
     // Cached, like Textures::get. `res` is asset-relative. A missing or bad
     // file is reported once and gives a palette with only row 0 (no swaps).
     static const Palette& get(const std::string& res);
+    // Forgets every palette, so changed files are read again (the editor,
+    // when art changes on disk; see Textures::clear).
+    static void clear();
 
     explicit Palette(const sf::Image& image);
 

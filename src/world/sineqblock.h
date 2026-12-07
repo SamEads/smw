@@ -10,6 +10,8 @@ public:
     SineQBlock(Room* room, float x, float y);
 
     void postStep() override;
+    // The block where it starts, and the circle it travels.
+    void drawInEditor(sf::RenderTarget& target) override;
 
 private:
     float originX, originY;

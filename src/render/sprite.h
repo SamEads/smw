@@ -36,6 +36,9 @@ private:
 		std::string defaultAnimation;
 	};
 
+	// Every sprite loaded so far, by path.
+	static std::unordered_map<std::string, std::shared_ptr<const Definition>>& definitions();
+
 	std::shared_ptr<const Definition> definition;
 	std::unique_ptr<sf::Sprite> sprite;
 	const Animation* current = nullptr;
@@ -56,6 +59,9 @@ public:
 	// `path` is asset-relative and has no extension or strip suffix:
 	// a folder of animation strips, or the base name of a single strip.
 	void load(const std::filesystem::path& path);
+	// Forgets which strips make up each sprite, so folders are read again
+	// (the editor, when art changes on disk; see Textures::clear).
+	static void forgetAll();
 	void draw(sf::RenderTarget& target, float x, float y);
 	// Switches animation; `frame` keeps counting. Unknown names are ignored.
 	void play(const std::string& anim);
