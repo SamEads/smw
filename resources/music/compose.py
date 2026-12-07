@@ -1,9 +1,9 @@
 """The game's original songs, played with the instrument samples from an SPC
-dump: decodes the BRR samples, applies SNES ADSR envelopes from the sound
-driver's instrument table, sequences each score, pans it in stereo, adds
-SNES-style echo, and writes looping .ogg files (with a faster hurry version
-for level themes), plus the jingles (level clear, death, final boss fanfare)
-as sounds.
+dump (and a music box from another, in resources/original_songs_yi): decodes
+the BRR samples, applies SNES ADSR envelopes from the sound driver's
+instrument table, sequences each score, pans it in stereo, adds SNES-style
+echo, and writes looping .ogg files (with a faster hurry version for level
+themes), plus the jingles (level clear, death, final boss fanfare) as sounds.
 
     python3 resources/music/compose.py resources/doodle.spc assets/music [song ...]
 
@@ -615,8 +615,8 @@ def overworld_score():
 # --------------------------------------------------------- athletic theme
 
 # Fast and playful, piano out front, over a calypso groove (the bass and the
-# accents fall 3+3+2). Its tune is the shared motif in quick 16ths. Written
-# in C, sounding in G.
+# accents fall 3+3+2), with a brighter, shorter piano on the chords. Its tune
+# is the shared motif in quick 16ths. Written in C, sounding in G.
 ATH_KEY = 7
 ATH_BPM = 156
 
@@ -636,10 +636,11 @@ ATH_A_LEAD = ATH_HEAD + (
     "F#4:.75 A4:.75 D5:.5 C5:.5 A4:.5 F#4:.5 A4:.5 "
     "G4:.5 B4:.5 D5:.5 F5:.5 G5:1 R:1"
 )
-ATH_A2_LEAD = ATH_HEAD + (
-    "F4:.25 A4:.25 D5:.5 C5:.25 A4:.25 F4:.5 G4:.25 B4:.25 D5:.5 F5:.5 D5:.5 "
-    "E5:.75 C5:.75 G4:.5 C5:1 R:1"
-)
+ATH_A2_TURN = "F4:.25 A4:.25 D5:.5 C5:.25 A4:.25 F4:.5 G4:.25 B4:.25 D5:.5 F5:.5 D5:.5 "
+ATH_A2_LEAD = ATH_HEAD + ATH_A2_TURN + "E5:.75 C5:.75 G4:.5 C5:1 R:1"
+# Going into the middle, the piano repeats E three times and ends on G in two octaves.
+ATH_NOD = "E5:.25 E5:.25 R:.25 E5:.25 R:.25 C5:.25 E5:.25 R:.25 G5:.5 R:.5 G4:.5 R:.5"
+ATH_A2_NOD_LEAD = ATH_HEAD + ATH_A2_TURN + ATH_NOD
 # The middle: the same climb, stretched out long.
 ATH_B_LEAD = (
     "A4:1.5 C5:1.5 F5:1 "
@@ -663,7 +664,7 @@ def athletic_score():
         ev.append((beat, beats, inst, m if inst in drums else m + ATH_KEY, vel, pan))
 
     intro_beats = 8
-    sections = [(ATH_A_CHORDS, ATH_A_LEAD, "A"), (ATH_A2_CHORDS, ATH_A2_LEAD, "A2"),
+    sections = [(ATH_A_CHORDS, ATH_A_LEAD, "A"), (ATH_A2_CHORDS, ATH_A2_NOD_LEAD, "A2"),
                 (ATH_B_CHORDS, ATH_B_LEAD, "B"), (ATH_A2_CHORDS, ATH_A2_LEAD, "A3")]
     body_beats = sum(len(c) * 4 for c, _, _ in sections)
 
@@ -674,11 +675,11 @@ def athletic_score():
             starts.append((t, chords, lead, kind))
             t += len(chords) * 4
 
-    # (beat, beats, chord, section, "stop" / "fill" / None for the bar)
+    # (beat, beats, chord, section, "nod" / "stop" / "fill" / None for the bar)
     all_chords = [(0, 4, "G7", "intro", None), (4, 4, "G7", "intro", None)]
     for start, chords, _, kind in starts:
         last = start + (len(chords) - 1) * 4
-        special = "stop" if kind in ("A2", "A3") else "fill"
+        special = {"A2": "nod", "A3": "stop"}.get(kind, "fill")
         all_chords += [(b, d, c, kind, special if b >= last else None) for b, d, c in bar_chords(chords, start)]
     bars = {}
     for b, _, _, kind, special in all_chords:
@@ -703,14 +704,16 @@ def athletic_score():
         for k, m in enumerate(placed(name, 65, 2)):
             add(beat + k / 48, beats, "guitar", m, vel, (0.0, 0.3, -0.3)[k])
 
-    def hit(beat, beats, name):
+    def hit(beat, beats, name, kick=True, snare=True):
         """The whole band on one chord."""
         add(beat, beats, "bass", bass_root(name), 1.0)
         strum(beat, beats, name, 1.0)
         for m in placed(name, 53, 2):
-            add(beat, beats, "piano", m, 0.9, -0.45)
-        add(beat, 0.5, "kick", 72, 1.0)
-        add(beat, 0.5, "snare", 72, 0.9)
+            add(beat, beats, "upright", m, 0.9, -0.45)
+        if kick:
+            add(beat, 0.5, "kick", 72, 1.0)
+        if snare:
+            add(beat, 0.5, "snare", 72, 0.9)
 
     # Intro: the groove alone for a bar with a piano run climbing out of it,
     # then three band hits up the chord.
@@ -746,6 +749,9 @@ def athletic_score():
                 continue
             add(b, d, "rag", m, 1.0)
             add(b, d, "marimba", m, 0.8, -0.3)
+            if kind == "A2" and b >= start + (len(chords) - 1) * 4:  # the nod, in octaves
+                add(b, d, "rag", m - 12, 0.6, 0.3)
+                continue
             if kind != "A":  # a second piano voice a third under the tune
                 add(b, d, "rag", third_below(m, chord_at(b)), 0.6, 0.4)
             if kind == "A3":
@@ -763,6 +769,10 @@ def athletic_score():
         if special == "stop":  # four hits with the tune, then room for the fill
             for k, d in ((0, 0.6), (0.75, 0.6), (1.5, 0.4), (2, 0.9)):
                 hit(beat + k, d, name)
+            continue
+        if special == "nod":  # the band on every note of it
+            for b, d, _ in line(ATH_NOD, beat)[0]:
+                hit(b, d * 0.8, name, kick=(b - beat) % 1 == 0, snare=b - beat >= 2)
             continue
         level = {"B": 0.8, "A3": 0.6}.get(kind)
         if level:
@@ -792,14 +802,14 @@ def athletic_score():
             continue
         # A second piano rocks through the chord, pushing across the middle of
         # the bar (in every section but the first).
-        if kind != "A" and special != "stop":
+        if kind != "A" and special not in ("stop", "nod"):
             for slot, length, which in ((0, 1, (0, 2)), (1, 1, (1,)), (2, 1, (2,)), (3, 2, (1,)),
                                         (5, 1, (2,)), (6, 1, (1,)), (7, 1, (0, 2))):
                 tones = placed(chord_at(t0 + slot * 0.5), 53, 0)
                 for w in which:
-                    add(t0 + slot * 0.5, length * 0.5, "piano", tones[w], 0.85 if length == 2 else 0.65, -0.45)
+                    add(t0 + slot * 0.5, length * 0.5, "upright", tones[w], 0.85 if length == 2 else 0.65, -0.45)
         # Drums.
-        if special == "stop":
+        if special in ("stop", "nod"):
             for n in range(4):
                 add(t0 + 3 + n * 0.25, 0.25, "snare", 72, 0.6 + n * 0.12)
             continue
@@ -1899,12 +1909,9 @@ def intro_score():
 
     for kind, notes in sk.tunes():
         for b, d, m in notes:
-            if kind == "C":
-                # The music box. Its strike rings two octaves over the note,
-                # where the ear is keenest, so it plays far softer than the
-                # flute did, and softer still on its top notes.
-                add(b, d, "musicbox", m, 0.36 if m < midi("F5") else 0.3)
-                add(b, d, "glock", m + 12, 0.08)
+            if kind == "C":  # the music box, with itself faintly an octave up
+                add(b, d, "musicbox", m, 0.8)
+                add(b, d, "musicbox", m + 12, 0.25, 0.4)
             elif kind == "B":
                 add(b, d, "lead", m, 1.0)
                 add(b, d, "violins", m - 12, 0.85, -0.25)
@@ -1980,9 +1987,9 @@ def credits_score():
         for b, d, m in line(lead, start)[0]:
             if kind == "story":
                 add(b, d, "lead", m, 0.8)
-            elif kind == "close":  # the music box; see the story intro
-                add(b, d, "musicbox", m, 0.36 if m < midi("F5") else 0.3)
-                add(b, d, "glock", m + 12, 0.08)
+            elif kind == "close":  # the music box, as in the story intro
+                add(b, d, "musicbox", m, 0.8)
+                add(b, d, "musicbox", m + 12, 0.25, 0.4)
             elif kind == "hymn":
                 stage = level(kind, int(b - start) // 4)
                 if stage == 0:
@@ -2177,7 +2184,7 @@ def limit(mix, threshold):
     return mix * smooth[:, None]
 
 
-WET = {"musicbox", "mallet", "violins", "cello", "rag", "guitar", "lead", "lead2", "trumpet", "trumpet2", "steel", "steel2", "strings", "marimba", "glock", "piano", "epiano"}
+WET = {"musicbox", "upright", "mallet", "violins", "cello", "rag", "guitar", "lead", "lead2", "trumpet", "trumpet2", "steel", "steel2", "strings", "marimba", "glock", "piano", "epiano"}
 
 
 def render(instruments, score, bpm, swing, grid=1.0, ceiling=0.7, echo_args=(), tail=0.0, only=None):
@@ -2256,6 +2263,15 @@ SONGS = {
 }
 
 
+# Instruments from other SPC dumps, in folders beside the main one: the file,
+# the sample's number, its fundamental at 32 kHz (measured from its loop; the
+# music box is stored a quarter-tone sharp), its envelope, and how loud.
+BORROWED = {
+    "musicbox": ("original_songs_yi/102 Story Music Box.spc", 9, 32000 * 10 / 608, (0xFF, 0xEF, 0), 0.32),
+    "upright": ("original_songs_yi/113 Athletic.spc", 19, 400.0, (0xFE, 0xF3, 0), 0.12),  # a bright, short piano
+}
+
+
 def load_instruments(spc):
     ram, dsp = load_spc(spc)
     directory = dsp[0x5D] * 0x100
@@ -2286,7 +2302,6 @@ def load_instruments(spc):
         "trumpet2": make(8, 666.67, 0.30, pan=0.35, vibrato=8),       # trumpet, harmony
         "guitar": make(7, 285.6, 0.17),                               # steel guitar
         "glock": make(2, 666.67, 0.32, pan=0.5),                      # glockenspiel
-        "musicbox": make(2, 666.67, 0.70),                            # glockenspiel, carrying a tune
         "marimba": make(3, 666.67, 0.44, pan=-0.4),                   # marimba
         "steel": make(9, 666.67, 0.46),                               # steel drum
         "steel2": make(9, 666.67, 0.32, pan=0.35),                    # steel drum, harmony
@@ -2304,6 +2319,10 @@ def load_instruments(spc):
         "hat": make(6, freq(72), 0.30, drum, pan=-0.25),
         "bongo": make(16, 193.1, 0.35, drum),
     }
+    for name, (path, srcn, f0, adsr, gain) in BORROWED.items():
+        other_ram, other_dsp = load_spc(os.path.join(os.path.dirname(os.path.abspath(spc)), path))
+        start, loop = struct.unpack_from("<HH", other_ram, other_dsp[0x5D] * 0x100 + srcn * 4)
+        instruments[name] = Instrument(*decode_brr(other_ram, start, loop), f0, adsr, gain)
     return instruments
 
 
