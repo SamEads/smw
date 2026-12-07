@@ -10,3 +10,4 @@ resources/tiled/levels.tiled-session
 /resources/original_songs
 /resources/original_songs_yi
 /assets/music
+/resources/music/__pycache__

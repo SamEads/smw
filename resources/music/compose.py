@@ -384,13 +384,16 @@ def map_score():
 # Written in C like the map theme, sounding a fourth up (F major).
 OW_KEY = 5
 
-OW_INTRO_CHORDS = ["C|Dm", "G7"]
+OW_INTRO_CHORDS = ["F|F#dim", "C|G7"]  # the bass climbs F, F sharp, G under them
 OW_A_CHORDS = ["C", "C", "F", "C", "F", "F#dim", "C|A7", "Dm7|G7"]
 OW_A2_CHORDS = ["C", "C", "F", "C", "F", "F#dim", "C|G7", "C"]
 OW_B_CHORDS = ["Am", "E7", "Am", "C7", "F", "D7", "G7", "G7"]
 
-# The motif three times, a step higher each time, up to a held note.
-OW_INTRO_LEAD = "E4:.5 G4:.5 C5:1 F4:.5 A4:.5 D5:1 G4:.5 B4:.5 D5:.5 F5:.5 G5:2"
+# A lick of its own, so the motif is new when the trumpet brings it in: a call,
+# the call again from higher up, a run down the chord, and two hits.
+OW_INTRO_LEAD = "A4:1 C5:.5 A4:.5 Eb5:1 C5:.5 A4:.5 E5:.5 C5:.5 G4:.5 D5:.5 G5:1.5"
+OW_INTRO_HARMONY = "F4:1 A4:.5 F4:.5 C5:1 A4:.5 F#4:.5 C5:.5 G4:.5 E4:.5 B4:.5 D5:1.5"
+OW_INTRO_HITS = (4, 5.5, 6)  # the band's, in the second bar
 # The map theme's motif, pushed off the beat.
 OW_HEAD = (
     "E4:.5 G4:.5 C5:1.5 B4:.5 A4:.5 G4:.5 "
@@ -491,45 +494,49 @@ def overworld_score():
             del tones[2]
         return sorted(67 + (m - 67) % 12 for m in tones)
 
-    # Intro: a fanfare. The whole band plays the tune in octaves, with a hit
-    # on each long note; then the last note holds over a snare roll while the
-    # guitar figure starts up.
+    # Intro: the steel drums play a lick in thirds over the bass, the drums
+    # and quiet strings. No guitar: its figure and the trumpet tune wait for
+    # the first bar of the tune. The second bar is stop time, like the bar
+    # that ends the tune: the band plays three hits, the brass hold the last
+    # one over a snare fill, and the bass walks up into the tune.
     intro, _ = line(OW_INTRO_LEAD, 0)
-    for b, d, m in intro:
-        add(b, d, "trumpet", m - 12, 1.0)
-        add(b, d, "steel", m, 0.6)
-        add(b, d, "lead2", m, 0.7, -0.3)
-        add(b, d, "glock", m, 0.6)
-        for octave, pan in ((0, -0.5), (-12, 0.5)):
-            add(b, d, "strings", m + octave, 0.9, pan)
-            add(b + 0.125, d, "strings", m + octave, 0.45, -pan)  # a late copy on the other side
-    for beat, name in ((0, "C"), (2, "Dm")):
-        root = bass_root(name)
-        for k in (0, 0.5):
-            add(beat + k, 0.4, "bass", root, 1.0)
-            add(beat + k, 0.5, "kick", 72, 1.0)
-        add(beat + 1, 0.9, "bass", root, 1.0)
-        strum(beat + 1, 0.9, chord_up(name), 1.0)
-        for m in voiced(name, 59):
-            add(beat + 1, 0.6, "piano", m, 0.9)
-        add(beat + 1, 1, "snare", 72, 1.0)
-        add(beat + 1, 0.5, "hat", 72, 0.8)
-    root = bass_root("G7")
+    harmony, _ = line(OW_INTRO_HARMONY, 0)
+    for (b, d, m), (_, _, under) in zip(intro, harmony):
+        hit = b in OW_INTRO_HITS  # the steel drums make room for the brass
+        add(b, d, "steel", m, 0.55 if hit else 0.7)
+        add(b, d, "steel2", under, 0.45 if hit else 0.55)
+        add(b, d, "marimba", m - 12, 0.4 if hit else 0.55)
+        add(b, d, "glock", m, 0.5)
+        add(b, d, "lead2", m, 0.55, -0.3)
+        if hit:
+            add(b, d, "trumpet", m - 12, 0.9)
+            add(b, d, "trumpet2", under, 0.8)
+    for beat, name, root in ((0, "F", 41), (2, "F#dim", 42)):
+        pad = voiced(name, 59)
+        for k, m in enumerate(pad):
+            add(beat, 2 * 0.97, "strings", m, 0.6, -0.6 + 1.2 * k / (len(pad) - 1))
+        for k in range(4):  # bouncing in 8ths, as it does under the tune
+            add(beat + k * 0.5, 0.42, "bass", root + 12 if k % 2 else root, 0.6 if k % 2 else 0.8)
     for k in range(8):
-        add(4 + k * 0.5, 0.42, "bass", root + 12 if k % 2 else root, 0.9)
-    for k in range(4):
-        add(4 + k * 0.5, 0.5, "kick", 72, 1.0 if k % 2 == 0 else 0.7)
-        add(4 + k * 0.5, 0.5, "hat", 72, 0.6)
-    pad = voiced("G7", 59)
-    for k, m in enumerate(pad):
-        add(6, 1.95, "strings", m, 0.8, -0.6 + 1.2 * k / (len(pad) - 1))
-    for k in (6, 7):
-        add(k, 1, "kick", 72, 1.0)
-        strum(k, 0.5, chord_up("G7"), 0.9)
-        strum(k + 0.5, 0.125, chord_up("G7"), 0.7)
-        strum(k + 0.75, 0.25, chord_up("G7"), 0.8)
-    for n in range(8):
-        add(6 + n * 0.25, 0.25, "snare", 72, 0.4 + n * 0.085)
+        add(k * 0.5, 0.5, "hat", 72, 0.4 if k % 2 == 0 else 0.6)
+    for k in (0, 2):
+        add(k, 1, "kick", 72, 1.0 if k == 0 else 0.85)
+        add(k + 1, 1, "snare", 72, 1.0)
+    for beat, name, root in zip(OW_INTRO_HITS, ("C", "G7", "G7"), (43, 43, 31)):
+        held = beat == OW_INTRO_HITS[-1]
+        pad = voiced(name, 59)
+        for k, m in enumerate(pad):
+            add(beat, 1.9 if held else 0.4, "strings", m, 0.55, -0.6 + 1.2 * k / (len(pad) - 1))
+            add(beat, 0.4, "piano", m, 0.5)
+        add(beat, 0.45, "bass", root, 0.9)
+        add(beat, 0.5, "kick", 72, 0.75)
+        add(beat, 0.5, "snare", 72, 0.8)
+    for k in (4.5, 5):  # keeping time between the hits
+        add(k, 0.5, "hat", 72, 0.5)
+    for k, m in ((7, 33), (7.5, 35)):
+        add(k, 0.45, "bass", m, 0.9)
+    for n, k in enumerate((6.5, 7, 7.25, 7.5, 7.75)):
+        add(k, 0.25, "snare", 72, 0.5 + n * 0.11)
 
     for i, (beat, beats, name, kind, stop) in enumerate(all_chords):
         if kind == "intro":
