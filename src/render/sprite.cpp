@@ -8,6 +8,7 @@
 
 #include "sprite.h"
 #include "assets.h"
+#include "palette.h"
 #include "textures.h"
 
 namespace
@@ -110,7 +111,10 @@ void Sprite::draw(sf::RenderTarget& target, float x, float y)
     sprite->setPosition({ x, y });
     sprite->setOrigin(origin);
     sprite->setScale({ (flipX) ? -1.0f : 1.0f, (flipY) ? -1.0f : 1.0f });
-    target.draw(*sprite.get());
+    if (palette)
+        palette->draw(target, *sprite, paletteRow);
+    else
+        target.draw(*sprite);
 }
 
 void Sprite::play(const std::string& anim)

@@ -6,6 +6,8 @@
 #include <string>
 #include <unordered_map>
 
+class Palette;
+
 // A sprite is one or more animations, each stored as a horizontal strip PNG
 // (GameMaker style). "_stripN" at the end of the file name gives the frame
 // count: frames are equal-width, left to right. No suffix means one frame.
@@ -43,6 +45,10 @@ public:
 	float frame = 0.0f;
 	bool flipX = false;
 	bool flipY = false;
+	// Optional palette swap (see palette.h): the palette, and the row to draw
+	// with. Row 0 draws the sprite as painted.
+	const Palette* palette = nullptr;
+	int paletteRow = 0;
 	// Frame size of the current animation.
 	float width = 0.0f, height = 0.0f;
 

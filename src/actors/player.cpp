@@ -8,6 +8,7 @@
 #include "sound.h"
 #include "skidsmoke.h"
 #include "mathhelper.h"
+#include "palette.h"
 
 #include <algorithm>
 #include <cmath>
@@ -179,6 +180,9 @@ void Player::setCharacter(PlayerCharacter newCharacter)
     const char* characterName = character == PlayerCharacter::MARIO ? "mario" : "luigi";
     sprite.load(std::string("sprites/") + characterName + "_small");
     sprite.setOrigin(16.0f, 32.0f);
+    // Fire and star colours: sprites/palettes/<name>_small.png, row 1 fire,
+    // rows 2-9 star. Set sprite.paletteRow to use them.
+    sprite.palette = &Palette::get(std::string("sprites/palettes/") + characterName + "_small.png");
 }
 
 void Player::draw(sf::RenderTarget &target, float interp)
