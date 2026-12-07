@@ -36,12 +36,17 @@ const SLOPE_PRESETS = [
   { label: "Half-height flat", line: [0, 8, 16, 8] },
 ];
 
+// Grid sizes offered in the top bar, in px.
+const GRID_SIZES = [32, 16, 8, 4, 2, 1];
+
 const SHORTCUTS = [
   ["Tools", "B brush · E eraser · R rectangle · F fill · I picker · M select · P shapes · H pan"],
   ["Brush / selection", "X mirror · Y flip · Z rotate clockwise · Shift+Z counter-clockwise"],
   ["Painting", "Left paints · right erases · Alt+click picks a tile from the map (drag picks a block)"],
   ["Selection", "Ctrl+C copy · Ctrl+X cut · Ctrl+V paste · Delete clears · Ctrl+A all · Esc / Enter drops · arrows nudge · Alt+drag copies"],
-  ["Object layers", "Brush: click places · drag moves · Alt+drag duplicates · right-click deletes · Shift: no snapping · arrows nudge 1px · Eraser deletes"],
+  ["Object layers: brush", "Click places · drag paints a row · right-drag deletes · Alt+click picks the type · Shift: no snapping"],
+  ["Object layers: select", "Click selects · Ctrl+click adds · drag an object to move · drag empty space to box-select · Alt+drag copies · arrows nudge 1px (Shift: one grid step) · Ctrl+C / X / V · Delete"],
+  ["Grid", "The size menu next to Grid sets what objects and shapes snap to (tiles are always 16 px)"],
   ["Shapes", "Click adds points · Enter / right-click / double-click finishes · Backspace removes a point · drag points to edit"],
   ["Layers", "[ and ] switch the active layer"],
   ["View", "Wheel zooms · Shift+wheel pans sideways · Space-drag or middle-drag pans · = / - zoom · 0 fits the level"],
@@ -103,10 +108,15 @@ export class UI {
       box.checked = editor.options[option];
       box.onchange = () => editor.setOption(option, box.checked);
     }
+    const snap = $("opt-snap");
+    snap.replaceChildren(...GRID_SIZES.map((v) => h("option", { value: v }, `${v} px`)));
+    snap.value = editor.options.snap;
+    snap.onchange = () => editor.setOption("snap", Number(snap.value));
   }
 
   refreshOptions() {
     for (const option of ["grid", "collision", "dimOthers", "live"]) $(`opt-${option}`).checked = this.editor.options[option];
+    $("opt-snap").value = this.editor.options.snap;
   }
 
   async refreshLevelList(selected) {
@@ -350,7 +360,20 @@ export class UI {
             return button;
           }),
         ),
-        this.snapSelect(),
+        h("p", { class: "muted" }, tool === "object" ? "Click places, drag paints a row. Right-drag deletes. To move objects, use Select (M)." : "Click or drag over objects to delete them."),
+      );
+    } else if (tool === "objectSelect") {
+      panel.append(
+        h("h2", {}, "Select objects"),
+        h("p", { class: "muted" }, "Click an object, or drag a box around several. Drag a selected object to move them all; Alt+drag moves a copy. To add objects, use the Brush (B)."),
+        h(
+          "div",
+          { class: "row" },
+          h("button", { onclick: () => editor.tools.copyObjects(false) }, "Copy"),
+          h("button", { onclick: () => editor.tools.copyObjects(true) }, "Cut"),
+          h("button", { onclick: () => editor.tools.pasteObjects() }, "Paste"),
+          h("button", { onclick: () => editor.deleteSelectedObjects() }, "Delete"),
+        ),
       );
     } else if (tool === "shape") {
       const kinds = [
@@ -367,23 +390,8 @@ export class UI {
             h("button", { class: editor.shapeKind === kind ? "active" : "", onclick: () => ((editor.shapeKind = kind), editor.tools.cancel(), this.refreshToolPanel()) }, label),
           ),
         ),
-        this.snapSelect(),
       );
     }
-  }
-
-  snapSelect() {
-    const editor = this.editor;
-    return h(
-      "label",
-      { title: "Shift: 1 px" },
-      "Snap",
-      h(
-        "select",
-        { onchange: (e) => editor.setOption("snap", Number(e.target.value)) },
-        ...[16, 8, 4, 1].map((v) => h("option", { value: v, selected: editor.options.snap === v }, v === 1 ? "1 px" : `${v} px`)),
-      ),
-    );
   }
 
   brushText() {
@@ -611,6 +619,10 @@ export class UI {
     if (!editor.level) return;
     if (this.editBehaviors && this.paletteLayer()) return this.behaviorInspector(box);
     if (editor.mode === "objects" && editor.selectedObject && editor.level.layerOf(editor.selectedObject)) return this.objectInspector(box);
+    if (editor.mode === "objects" && editor.selectedObjects.length > 1) {
+      box.append(h("h2", {}, "Objects"), h("p", { class: "muted" }, `${editor.selectedObjects.length} objects selected. Select one to edit its fields.`));
+      return;
+    }
     if (editor.tool === "shape" && editor.selectedShape !== null && editor.level.shapes[editor.selectedShape]) return this.shapeInspector(box);
     if (editor.selection) {
       const s = editor.selection;
@@ -844,7 +856,7 @@ export class UI {
           },
         }),
       ),
-      h("button", { class: "danger", onclick: () => editor.deleteSelectedObject() }, "Delete object"),
+      h("button", { class: "danger", onclick: () => editor.deleteSelectedObjects() }, "Delete object"),
     );
   }
 

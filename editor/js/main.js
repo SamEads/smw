@@ -29,7 +29,8 @@ class Editor {
     this.clipboard = null;
     this.selection = null; // { c, r, w, h }
     this.floating = null; // { stamp, c, r }
-    this.selectedObject = null;
+    this.selectedObjects = []; // on the active object layer
+    this.objectClipboard = null; // [{ ...object, x, y relative to the group's corner }]
     this.selectedShape = null;
     this.objectType = null;
     this.shapeKind = "polyline";
@@ -65,6 +66,15 @@ class Editor {
     } catch {
       this.clipboard = null;
     }
+  }
+
+  // The selected object when exactly one is selected (what the inspector edits).
+  get selectedObject() {
+    return this.selectedObjects.length === 1 ? this.selectedObjects[0] : null;
+  }
+
+  set selectedObject(object) {
+    this.selectedObjects = object ? [object] : [];
   }
 
   // ------------------------------------------------------------ startup
@@ -354,7 +364,7 @@ class Editor {
     // Switch to the tool last used on this kind of layer (or its default),
     // unless the current one is pan or shapes, which work everywhere.
     const kind = this.mode;
-    if (this.selectedObject && this.level.layerOf(this.selectedObject) !== this.currentLayer()) this.selectedObject = null;
+    this.selectedObjects = this.selectedObjects.filter((object) => this.level.layerOf(object) === this.currentLayer());
     const remembered = this.toolForKind?.[kind] || DEFAULT_TOOL[kind] || "hand";
     if (!["hand", "shape"].includes(this.tool) || !TOOLS[this.tool]?.on.includes(kind)) {
       if (remembered !== this.tool) this.setTool(remembered);
@@ -484,10 +494,12 @@ class Editor {
   }
 
   // The tool as it behaves on the active layer: on an object layer the brush
-  // is "object" (place / move) and the eraser "objectEraser".
+  // is "object" (place), select "objectSelect" (select / move) and the eraser
+  // "objectEraser".
   get activeTool() {
     if (this.mode === "objects") {
       if (this.tool === "brush") return "object";
+      if (this.tool === "select") return "objectSelect";
       if (this.tool === "eraser") return "objectEraser";
     }
     return this.tool;
@@ -546,11 +558,11 @@ class Editor {
     return place ? Math.floor(value / step) * step : Math.round(value / step) * step;
   }
 
-  deleteSelectedObject() {
-    if (this.selectedObject === null) return;
+  deleteSelectedObjects() {
+    if (!this.selectedObjects.length) return;
     this.begin();
-    this.level.removeObject(this.selectedObject);
-    this.selectedObject = null;
+    for (const object of this.selectedObjects) this.level.removeObject(object);
+    this.selectedObjects = [];
     this.mark();
     this.commit();
     this.ui.refreshInspector();
@@ -691,7 +703,7 @@ class Editor {
         return;
       }
       const p = this.pointerInfo(e);
-      const moved = !this.hover || this.hover.c !== p.c || this.hover.r !== p.r || this.activeTool === "object" || this.activeTool === "objectEraser" || this.tool === "shape";
+      const moved = !this.hover || this.hover.c !== p.c || this.hover.r !== p.r || this.mode === "objects" || this.tool === "shape";
       this.hover = p;
       // Every sample the browser batched into this event, so quick strokes
       // stay continuous (tools also join successive cells with a line).
@@ -787,6 +799,19 @@ class Editor {
       if (key === "z" && !e.shiftKey) return this.undo(), true;
       if ((key === "z" && e.shiftKey) || key === "y") return this.redo(), true;
       if (key === "s") return this.save(), true;
+      if (this.mode === "objects") {
+        if (key === "c") return this.tools.copyObjects(false), true;
+        if (key === "x") return this.tools.copyObjects(true), true;
+        if (key === "v") return this.tools.pasteObjects(), true;
+        if (key === "a") {
+          this.setTool("select");
+          this.selectedObjects = this.currentLayer().locked ? [] : [...this.currentLayer().objects];
+          this.ui.refreshInspector();
+          return true;
+        }
+        if (key === "d") return (this.selectedObjects = []), this.ui.refreshInspector(), true;
+        return false;
+      }
       if (key === "c") return this.tools.copySelection(false), true;
       if (key === "x") return this.tools.copySelection(true), true;
       if (key === "v") return this.tools.paste(), true;
@@ -816,7 +841,7 @@ class Editor {
     if (e.key === "Enter" && this.floating) return this.tools.dropFloating(), true;
     if (e.key === "Delete" || e.key === "Backspace") {
       if (this.floating || this.selection) this.tools.deleteSelection();
-      else if (this.mode === "objects" && this.selectedObject) this.deleteSelectedObject();
+      else if (this.mode === "objects" && this.selectedObjects.length) this.deleteSelectedObjects();
       else if (this.tool === "shape" && this.selectedShape !== null) this.deleteSelectedShape();
       else return false;
       return true;
@@ -827,11 +852,13 @@ class Editor {
       if (this.floating) {
         this.floating.c += dx;
         this.floating.r += dy;
-      } else if (this.mode === "objects" && this.selectedObject) {
+      } else if (this.mode === "objects" && this.selectedObjects.length) {
         const step = e.shiftKey ? this.options.snap : 1;
         this.begin();
-        this.selectedObject.x += dx * step;
-        this.selectedObject.y += dy * step;
+        for (const object of this.selectedObjects) {
+          object.x += dx * step;
+          object.y += dy * step;
+        }
         this.mark();
         this.commit();
         this.ui.refreshInspector();

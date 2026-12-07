@@ -27,14 +27,25 @@ It needs only Python 3, with nothing to install and no build step. The editor is
 | F | Fill | Flood-fills matching tiles; right-click clears them. |
 | I | Picker | Click or drag on the map to pick tiles up as the brush. |
 | M | Select | Drag to select. Drag the selection to move it, Alt+drag to copy. Ctrl+C / X / V, Delete. "All layers + objects" includes every visible layer and the objects inside. |
-| O | Objects | Click to place, drag to move, Alt+drag to duplicate, right-click to delete. The inspector edits x, y, depth and extra JSON fields. |
 | P | Shapes | Hand-drawn collision: one-way lines, solid polygons, solid rectangles. |
 | H | Pan | Space-drag or middle-drag pans with any tool. |
 
 - **X / Y / Z** mirror, flip and rotate the brush, or the selection with the select tool. Multi-tile blocks turn as a whole.
 - **[ ]** switch layers. **G** toggles the grid, **C** the collision overlay. Press **?** in the editor for the full list.
 
-The grid's brighter lines mark screen edges: 256 × 224 px, which is 16 × 14 tiles.
+The grid's brightest lines mark screen edges: 256 × 224 px, which is 16 × 14 tiles.
+
+The size menu next to **Grid** sets the grid size (32 to 1 px). Objects and collision shapes snap to it, and the grid is drawn at that size; hold Shift to place or move by single pixels. Tiles are always 16 px.
+
+## Object layers
+
+The same tools do different jobs when an object layer is active:
+
+| key | tool | |
+|---|---|---|
+| B | Brush | Pick a type in the sidebar. Click places one; dragging paints a row, one object-width apart. It never moves what's already there. Right-drag deletes; Alt+click picks the type under the pointer. |
+| M | Select | Click an object to select it, Ctrl+click to add or remove one, or drag a box around several. Drag a selected object to move them all, Alt+drag to move a copy. Arrows nudge by 1 px (Shift: one grid step). Ctrl+C / X / V, Ctrl+A, Delete. With one object selected, the inspector edits its x, y, depth and extra JSON fields. |
+| E | Eraser | Click or drag over objects to delete them. |
 
 ## Tile behaviors
 

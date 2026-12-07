@@ -5,14 +5,14 @@ import { cloneStamp, makeStamp, stampIsEmpty } from "./stamp.js";
 import { shapeHandles } from "./renderer.js";
 
 // `on`: the kinds of layer a tool works on. On an object layer the brush
-// places and moves objects and the eraser deletes them.
+// places objects, select picks and moves them, and the eraser deletes them.
 export const TOOLS = {
   brush: { key: "B", label: "Brush", on: ["tiles", "objects"] },
   eraser: { key: "E", label: "Eraser", on: ["tiles", "objects"] },
   rect: { key: "R", label: "Rectangle", on: ["tiles"] },
   fill: { key: "F", label: "Fill", on: ["tiles"] },
   picker: { key: "I", label: "Picker", on: ["tiles"] },
-  select: { key: "M", label: "Select", on: ["tiles"] },
+  select: { key: "M", label: "Select", on: ["tiles", "objects"] },
   shape: { key: "P", label: "Shapes", on: ["tiles", "objects", "image", null] },
   hand: { key: "H", label: "Pan", on: ["tiles", "objects", "image", null] },
 };
@@ -304,6 +304,8 @@ export class Tools {
       this.selectDown(p);
     } else if (tool === "object") {
       this.objectDown(p);
+    } else if (tool === "objectSelect") {
+      this.objectSelectDown(p);
     } else if (tool === "objectEraser") {
       editor.begin();
       this.drag = { mode: "objectErase" };
@@ -325,15 +327,22 @@ export class Tools {
     } else if (drag.mode === "marquee") {
       editor.selection = rectFrom(drag.start, p);
       if (p.c !== drag.start.c || p.r !== drag.start.r) drag.moved = true;
-    } else if (drag.mode === "object") {
-      const object = drag.object;
-      const x = editor.snap(p.x - drag.dx, p.shift);
-      const y = editor.snap(p.y - drag.dy, p.shift);
-      if (object && (object.x !== x || object.y !== y)) {
-        object.x = x;
-        object.y = y;
+    } else if (drag.mode === "objectPaint") {
+      this.paintObjectAt(p);
+    } else if (drag.mode === "objectMove") {
+      // The grabbed object snaps; the rest of the selection keeps its offset from it.
+      const dx = editor.snap(p.x - drag.dx, p.shift) - drag.anchor.x;
+      const dy = editor.snap(p.y - drag.dy, p.shift) - drag.anchor.y;
+      if (dx || dy) {
+        for (const object of editor.selectedObjects) {
+          object.x += dx;
+          object.y += dy;
+        }
+        drag.moved = true;
         editor.mark();
       }
+    } else if (drag.mode === "objectMarquee") {
+      // drawn from drag.start to drag.current
     } else if (drag.mode === "objectErase") {
       this.eraseObjectAt(p);
     } else if (drag.mode === "vertex" || drag.mode === "shape") {
@@ -349,9 +358,21 @@ export class Tools {
     const editor = this.editor;
     drag.current = p;
     if (drag.mode === "paint" || drag.mode === "erase") editor.commit();
-    else if (drag.mode === "objectErase") {
+    else if (drag.mode === "objectErase" || drag.mode === "objectPaint") {
       editor.commit();
+      editor.ui.refreshInspector();
       editor.ui.refreshLayers();
+    } else if (drag.mode === "objectMove") {
+      editor.commit();
+      editor.ui.refreshInspector();
+      editor.ui.refreshLayers();
+    } else if (drag.mode === "objectMarquee") {
+      const box = { x: Math.min(drag.start.x, p.x), y: Math.min(drag.start.y, p.y), w: Math.abs(p.x - drag.start.x), h: Math.abs(p.y - drag.start.y) };
+      const layer = editor.currentLayer();
+      const inside = layer?.kind === "objects" && !layer.locked ? layer.objects.filter((object) => this.touches(object, box)) : [];
+      // Ctrl adds to what was selected; a plain click on empty space selects nothing.
+      editor.selectedObjects = drag.add ? [...new Set([...editor.selectedObjects, ...inside])] : inside;
+      editor.ui.refreshInspector();
     } else if (drag.mode === "rect") {
       editor.begin();
       this.fillRect(rectFrom(drag.start, p), drag.erase);
@@ -368,7 +389,7 @@ export class Tools {
       const clicked = drag.start.c === p.c && drag.start.r === p.r && !drag.moved;
       editor.selection = clicked ? null : rectFrom(drag.start, p);
       editor.ui.refreshInspector();
-    } else if (drag.mode === "object" || drag.mode === "vertex" || drag.mode === "shape" || drag.mode === "rectShape") {
+    } else if (drag.mode === "vertex" || drag.mode === "shape" || drag.mode === "rectShape") {
       if (drag.mode === "rectShape") this.finishRectShape(drag, p);
       editor.commit();
       editor.ui.refreshInspector();
@@ -443,43 +464,39 @@ export class Tools {
     return null;
   }
 
+  // Whether an object's box overlaps a world-space box.
+  touches(object, box) {
+    const b = this.editor.renderer.objectBounds(object);
+    return b.x < box.x + box.w && b.x + b.w > box.x && b.y < box.y + box.h && b.y + b.h > box.y;
+  }
+
   // Object eraser: deletes whatever object the pointer passes over.
   eraseObjectAt(p) {
     const editor = this.editor;
     const hit = this.objectAt(p.x, p.y);
     if (!hit) return;
     editor.level.removeObject(hit.object);
-    if (editor.selectedObject === hit.object) editor.selectedObject = null;
+    editor.selectedObjects = editor.selectedObjects.filter((object) => object !== hit.object);
     editor.mark();
   }
 
+  // Brush on an object layer: click places, dragging paints more, the way
+  // the tile brush does. It never grabs what's already there (that's the
+  // select tool). Right-drag deletes; Alt+click picks the type under the pointer.
   objectDown(p) {
     const editor = this.editor;
-    const hit = this.objectAt(p.x, p.y);
     if (p.button === 2) {
-      if (hit) {
-        editor.begin();
-        editor.level.removeObject(hit.object);
-        editor.selectedObject = null;
-        editor.mark();
-        editor.commit();
-        editor.ui.refreshInspector();
-        editor.ui.refreshLayers();
-      }
+      editor.begin();
+      this.drag = { mode: "objectErase" };
+      this.eraseObjectAt(p);
       return;
     }
-    if (hit) {
-      let object = hit.object;
-      editor.begin();
-      if (p.alt) {
-        // Alt-drag duplicates, into the same layer.
-        object = structuredClone(object);
-        hit.layer.objects.push(object);
-        editor.mark();
+    if (p.alt) {
+      const hit = this.objectAt(p.x, p.y);
+      if (hit) {
+        editor.objectType = hit.object.type;
+        editor.ui.refreshToolPanel();
       }
-      editor.selectedObject = object;
-      this.drag = { mode: "object", object, dx: p.x - object.x, dy: p.y - object.y };
-      editor.ui.refreshInspector();
       return;
     }
     if (!editor.objectType) {
@@ -489,11 +506,107 @@ export class Tools {
     editor.begin();
     const layer = editor.objectTargetLayer({ create: true });
     if (!layer) return editor.cancel();
-    const object = { type: editor.objectType, x: editor.snap(p.x, p.shift, true), y: editor.snap(p.y, p.shift, true) };
-    layer.objects.push(object);
-    editor.selectedObject = object;
+    const origin = { x: editor.snap(p.x, p.shift, true), y: editor.snap(p.y, p.shift, true) };
+    // While dragging, objects go down one object-size apart (or one grid
+    // step, if that's bigger), counted from the first one, so they don't pile up.
+    const box = editor.renderer.objectBounds({ type: editor.objectType, x: 0, y: 0 });
+    const step = { x: Math.max(box.w, editor.options.snap), y: Math.max(box.h, editor.options.snap) };
+    this.drag = { mode: "objectPaint", layer, origin, step, placed: new Set() };
+    editor.selectedObjects = [];
+    this.paintObjectAt(p);
+    editor.ui.refreshLayers();
+  }
+
+  // Where the object brush would put an object for pointer `p`.
+  objectPaintSpot(p) {
+    const editor = this.editor;
+    const drag = this.drag?.mode === "objectPaint" ? this.drag : null;
+    if (!drag) return { x: editor.snap(p.x, p.shift, true), y: editor.snap(p.y, p.shift, true) };
+    return {
+      x: drag.origin.x + Math.floor((p.x - drag.origin.x) / drag.step.x) * drag.step.x,
+      y: drag.origin.y + Math.floor((p.y - drag.origin.y) / drag.step.y) * drag.step.y,
+    };
+  }
+
+  paintObjectAt(p) {
+    const editor = this.editor;
+    const drag = this.drag;
+    const { x, y } = this.objectPaintSpot(p);
+    const key = `${x},${y}`;
+    if (drag.placed.has(key)) return;
+    drag.placed.add(key);
+    // Painting over the same object again doesn't stack a copy on it.
+    if (drag.layer.objects.some((o) => o.type === editor.objectType && o.x === x && o.y === y)) return;
+    drag.layer.objects.push({ type: editor.objectType, x, y });
     editor.mark();
-    this.drag = { mode: "object", object, dx: p.x - object.x, dy: p.y - object.y };
+  }
+
+  // Select on an object layer: click selects (Ctrl+click adds or removes),
+  // dragging an object moves the selection (Alt+drag moves a copy), dragging
+  // from empty space selects everything the box touches.
+  objectSelectDown(p) {
+    const editor = this.editor;
+    if (p.button === 2) {
+      editor.selectedObjects = [];
+      editor.ui.refreshInspector();
+      return;
+    }
+    const hit = this.objectAt(p.x, p.y);
+    if (!hit) {
+      this.drag = { mode: "objectMarquee", start: p, current: p, add: p.ctrl };
+      return;
+    }
+    if (p.ctrl) {
+      const selected = editor.selectedObjects;
+      editor.selectedObjects = selected.includes(hit.object) ? selected.filter((o) => o !== hit.object) : [...selected, hit.object];
+      editor.ui.refreshInspector();
+      return;
+    }
+    if (!editor.selectedObjects.includes(hit.object)) editor.selectedObjects = [hit.object];
+    editor.begin();
+    let anchor = hit.object;
+    if (p.alt) {
+      // Alt-drag leaves the originals and moves copies, in the same layer.
+      const copies = editor.selectedObjects.map((object) => structuredClone(object));
+      anchor = copies[editor.selectedObjects.indexOf(hit.object)];
+      hit.layer.objects.push(...copies);
+      editor.selectedObjects = copies;
+      editor.mark();
+    }
+    this.drag = { mode: "objectMove", anchor, dx: p.x - anchor.x, dy: p.y - anchor.y };
+    editor.ui.refreshInspector();
+  }
+
+  copyObjects(cut) {
+    const editor = this.editor;
+    const objects = editor.selectedObjects;
+    if (!objects.length) return false;
+    const left = Math.min(...objects.map((o) => o.x));
+    const top = Math.min(...objects.map((o) => o.y));
+    editor.objectClipboard = objects.map((o) => ({ ...structuredClone(o), x: o.x - left, y: o.y - top }));
+    if (cut) editor.deleteSelectedObjects();
+    editor.status(`${cut ? "Cut" : "Copied"} ${objects.length} object${objects.length === 1 ? "" : "s"}`);
+    return true;
+  }
+
+  // Pastes at the pointer (or near the view's corner, if the pointer is
+  // elsewhere), selected and ready to drag.
+  pasteObjects() {
+    const editor = this.editor;
+    const copied = editor.objectClipboard;
+    if (!copied?.length) return;
+    const layer = editor.objectTargetLayer();
+    if (!layer) return;
+    const at = editor.hover || { x: editor.view.x + 32, y: editor.view.y + 32, shift: false };
+    const x = editor.snap(at.x, at.shift, true);
+    const y = editor.snap(at.y, at.shift, true);
+    editor.begin();
+    const pasted = copied.map((o) => ({ ...structuredClone(o), x: o.x + x, y: o.y + y }));
+    layer.objects.push(...pasted);
+    editor.mark();
+    editor.commit();
+    editor.setTool("select");
+    editor.selectedObjects = pasted;
     editor.ui.refreshInspector();
     editor.ui.refreshLayers();
   }
@@ -707,19 +820,30 @@ export class Tools {
       outline(drag && drag.mode === "pick" ? rectFrom(drag.start, hover) : { c: hover.c, r: hover.r, w: 1, h: 1 }, "#7fd7ff");
     } else if (tool === "select" && drag && drag.mode === "marquee") {
       // marquee already drawn via editor.selection
-    } else if (tool === "object" && !drag && editor.objectType && !this.objectAt(hover.x, hover.y)) {
-      const ghost = { type: editor.objectType, x: editor.snap(hover.x, hover.shift, true), y: editor.snap(hover.y, hover.shift, true) };
+    } else if (tool === "object" && editor.objectType && !hover.alt && (!drag || drag.mode === "objectPaint")) {
+      // Where the next object goes.
+      const ghost = { type: editor.objectType, ...this.objectPaintSpot(hover) };
       ctx.globalAlpha = 0.55;
       renderer.drawObject(ghost, world, false);
       ctx.globalAlpha = 1;
-    } else if (tool === "objectEraser") {
-      const hit = this.objectAt(hover.x, hover.y);
-      if (hit) {
-        const box = renderer.objectBounds(hit.object);
+    } else if (tool === "objectEraser" || tool === "objectSelect" || tool === "object") {
+      const frame = (box, color, dashed = false) => {
         world();
-        ctx.lineWidth = 2 / S;
-        ctx.strokeStyle = "#ff5050";
+        ctx.lineWidth = (dashed ? 1 : 2) / S;
+        ctx.setLineDash(dashed ? [4 / S, 3 / S] : []);
+        ctx.strokeStyle = color;
         ctx.strokeRect(box.x, box.y, box.w, box.h);
+        ctx.setLineDash([]);
+      };
+      if (drag?.mode === "objectMarquee") {
+        const a = drag.start;
+        frame({ x: Math.min(a.x, hover.x), y: Math.min(a.y, hover.y), w: Math.abs(hover.x - a.x), h: Math.abs(hover.y - a.y) }, "#ffffff", true);
+      } else if (!drag || drag.mode === "objectErase") {
+        // What a click would act on: red deletes, blue picks, white selects.
+        const hit = this.objectAt(hover.x, hover.y);
+        const deleting = tool === "objectEraser" || drag?.mode === "objectErase";
+        if (hit && !editor.selectedObjects.includes(hit.object))
+          frame(renderer.objectBounds(hit.object), deleting ? "#ff5050" : tool === "object" ? "#7fd7ff" : "#ffffff");
       }
     } else if (tool === "shape") {
       world();

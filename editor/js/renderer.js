@@ -161,7 +161,7 @@ export class Renderer {
           order: li + i / 100000,
           draw: () => {
             if (dim) ctx.globalAlpha = 0.3;
-            this.drawObject(object, world, editor.selectedObject === object);
+            this.drawObject(object, world, editor.selectedObjects.includes(object));
           },
         }),
       );
@@ -257,38 +257,57 @@ export class Renderer {
     return { x: object.x - sprite.ox, y: object.y - sprite.oy, w: sprite.w, h: sprite.h };
   }
 
+  // Three weights of line: screen edges (256 x 224 px, 16 x 14 tiles), the
+  // grid size chosen in the top bar, and, when that's finer than a tile, the
+  // tiles themselves a little brighter. Lines closer than 6 px on screen are skipped.
   drawGrid(visible, S, ox, oy, W, H) {
     const ctx = this.ctx;
     const size = this.editor.project.tileSize;
+    const grid = this.editor.options.snap;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const x0 = Math.max(0, visible.x0);
     const x1 = Math.min(W, visible.x1);
     const y0 = Math.max(0, visible.y0);
     const y1 = Math.min(H, visible.y1);
-    const fine = size * S >= 6;
-    const strokeSet = (isMajor) => {
-      // Major lines mark screen edges: 256 x 224, 16 x 14 tiles.
-      ctx.lineWidth = 1;
-      // "difference" keeps lines visible on light and dark backgrounds alike.
-      ctx.globalCompositeOperation = "difference";
-      ctx.strokeStyle = isMajor ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.16)";
+    ctx.lineWidth = 1;
+    // "difference" keeps lines visible on light and dark backgrounds alike.
+    ctx.globalCompositeOperation = "difference";
+    // `covered(v, screen)`: a heavier line is already drawn at v.
+    const strokeSet = (spacing, alpha, covered) => {
+      if (spacing * S < 6) return;
+      ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
       ctx.beginPath();
-      for (let v = Math.ceil(x0 / size) * size; v <= x1; v += size) {
-        if ((v % 256 === 0) !== isMajor || (!fine && !isMajor)) continue;
+      for (let v = Math.ceil(x0 / spacing) * spacing; v <= x1; v += spacing) {
+        if (covered(v, 256)) continue;
         const sx = Math.round(ox + v * S) + 0.5;
         ctx.moveTo(sx, oy + y0 * S);
         ctx.lineTo(sx, oy + y1 * S);
       }
-      for (let v = Math.ceil(y0 / size) * size; v <= y1; v += size) {
-        if ((v % 224 === 0) !== isMajor || (!fine && !isMajor)) continue;
+      for (let v = Math.ceil(y0 / spacing) * spacing; v <= y1; v += spacing) {
+        if (covered(v, 224)) continue;
         const sy = Math.round(oy + v * S) + 0.5;
         ctx.moveTo(ox + x0 * S, sy);
         ctx.lineTo(ox + x1 * S, sy);
       }
       ctx.stroke();
     };
-    strokeSet(false);
-    strokeSet(true);
+    const coarse = Math.max(grid, size);
+    if (grid < size) strokeSet(grid, 0.08, (v) => v % size === 0);
+    strokeSet(coarse, 0.16, (v, screen) => v % screen === 0);
+    // Screen edges always show, whatever the zoom.
+    ctx.strokeStyle = "rgba(255,255,255,0.45)";
+    ctx.beginPath();
+    for (let v = Math.ceil(x0 / 256) * 256; v <= x1; v += 256) {
+      const sx = Math.round(ox + v * S) + 0.5;
+      ctx.moveTo(sx, oy + y0 * S);
+      ctx.lineTo(sx, oy + y1 * S);
+    }
+    for (let v = Math.ceil(y0 / 224) * 224; v <= y1; v += 224) {
+      const sy = Math.round(oy + v * S) + 0.5;
+      ctx.moveTo(ox + x0 * S, sy);
+      ctx.lineTo(ox + x1 * S, sy);
+    }
+    ctx.stroke();
     ctx.globalCompositeOperation = "source-over";
   }
 
