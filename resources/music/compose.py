@@ -637,8 +637,7 @@ ATH_A_LEAD = ATH_HEAD + (
     "G4:.5 B4:.5 D5:.5 F5:.5 G5:1 R:1"
 )
 ATH_A2_TURN = "F4:.25 A4:.25 D5:.5 C5:.25 A4:.25 F4:.5 G4:.25 B4:.25 D5:.5 F5:.5 D5:.5 "
-ATH_A2_LEAD = ATH_HEAD + ATH_A2_TURN + "E5:.75 C5:.75 G4:.5 C5:1 R:1"
-# Going into the middle, the piano repeats E three times and ends on G in two octaves.
+# The hook leads into the middle and returns at the turnaround.
 ATH_NOD = "E5:.25 E5:.25 R:.25 E5:.25 R:.25 C5:.25 E5:.25 R:.25 G5:.5 R:.5 G4:.5 R:.5"
 ATH_A2_NOD_LEAD = ATH_HEAD + ATH_A2_TURN + ATH_NOD
 # The middle: the same climb, stretched out long.
@@ -665,7 +664,7 @@ def athletic_score():
 
     intro_beats = 8
     sections = [(ATH_A_CHORDS, ATH_A_LEAD, "A"), (ATH_A2_CHORDS, ATH_A2_NOD_LEAD, "A2"),
-                (ATH_B_CHORDS, ATH_B_LEAD, "B"), (ATH_A2_CHORDS, ATH_A2_LEAD, "A3")]
+                (ATH_B_CHORDS, ATH_B_LEAD, "B"), (ATH_A2_CHORDS, ATH_A2_NOD_LEAD, "A3")]
     body_beats = sum(len(c) * 4 for c, _, _ in sections)
 
     starts = []
@@ -675,11 +674,11 @@ def athletic_score():
             starts.append((t, chords, lead, kind))
             t += len(chords) * 4
 
-    # (beat, beats, chord, section, "nod" / "stop" / "fill" / None for the bar)
+    # (beat, beats, chord, section, "hook" / "fill" / None for the bar)
     all_chords = [(0, 4, "G7", "intro", None), (4, 4, "G7", "intro", None)]
     for start, chords, _, kind in starts:
         last = start + (len(chords) - 1) * 4
-        special = {"A2": "nod", "A3": "stop"}.get(kind, "fill")
+        special = "hook" if kind in ("A2", "A3") else "fill"
         all_chords += [(b, d, c, kind, special if b >= last else None) for b, d, c in bar_chords(chords, start)]
     bars = {}
     for b, _, _, kind, special in all_chords:
@@ -749,9 +748,6 @@ def athletic_score():
                 continue
             add(b, d, "rag", m, 1.0)
             add(b, d, "marimba", m, 0.8, -0.3)
-            if kind == "A2" and b >= start + (len(chords) - 1) * 4:  # the nod, in octaves
-                add(b, d, "rag", m - 12, 0.6, 0.3)
-                continue
             if kind != "A":  # a second piano voice a third under the tune
                 add(b, d, "rag", third_below(m, chord_at(b)), 0.6, 0.4)
             if kind == "A3":
@@ -765,14 +761,6 @@ def athletic_score():
     # The band.
     for i, (beat, beats, name, kind, special) in enumerate(all_chords):
         if kind == "intro":
-            continue
-        if special == "stop":  # four hits with the tune, then room for the fill
-            for k, d in ((0, 0.6), (0.75, 0.6), (1.5, 0.4), (2, 0.9)):
-                hit(beat + k, d, name)
-            continue
-        if special == "nod":  # the band on every note of it
-            for b, d, _ in line(ATH_NOD, beat)[0]:
-                hit(b, d * 0.8, name, kick=(b - beat) % 1 == 0, snare=b - beat >= 2)
             continue
         level = {"B": 0.8, "A3": 0.6}.get(kind)
         if level:
@@ -802,17 +790,18 @@ def athletic_score():
             continue
         # A second piano rocks through the chord, pushing across the middle of
         # the bar (in every section but the first).
-        if kind != "A" and special not in ("stop", "nod"):
+        if special == "hook":
+            # Let the repeated Es speak, then answer each G in its rest.
+            tones = placed(chord_at(t0), 53, 0)
+            for k, tone, vel in ((2.5, tones[1], 0.6), (3.5, tones[0], 0.5)):
+                add(t0 + k, 0.35, "upright", tone, vel, -0.45)
+        elif kind != "A":
             for slot, length, which in ((0, 1, (0, 2)), (1, 1, (1,)), (2, 1, (2,)), (3, 2, (1,)),
                                         (5, 1, (2,)), (6, 1, (1,)), (7, 1, (0, 2))):
                 tones = placed(chord_at(t0 + slot * 0.5), 53, 0)
                 for w in which:
                     add(t0 + slot * 0.5, length * 0.5, "upright", tones[w], 0.85 if length == 2 else 0.65, -0.45)
         # Drums.
-        if special in ("stop", "nod"):
-            for n in range(4):
-                add(t0 + 3 + n * 0.25, 0.25, "snare", 72, 0.6 + n * 0.12)
-            continue
         for k in range(16):
             add(t0 + k * 0.25, 0.25, "hat", 72, (0.4, 0.18, 0.5, 0.18)[k % 4])
         for k, vel in ((0, 1.0), (1, 0.7), (2, 0.9), (3, 0.7)):
