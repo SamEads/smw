@@ -117,17 +117,6 @@
           "x": 440,
           "y": 192,
           "color": "red"
-        },
-        {
-          "type": "squirrel",
-          "x": 240,
-          "y": 192
-        },
-        {
-          "type": "squirrel",
-          "x": 288,
-          "y": 192,
-          "feral": true
         }
       ]
     }

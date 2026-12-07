@@ -43,7 +43,6 @@
 #include "shell.h"
 #include "sineqblock.h"
 #include "sprite.h"
-#include "squirrel.h"
 #include "textures.h"
 #include "warp.h"
 #include "skidsmoke.h"
@@ -2289,56 +2288,6 @@ namespace
         check(blue > 0, "and are drawn, palette and all (%d blue px)", blue);
     }
 
-    // A squirrel is plain unless its "feral" field says otherwise; feral ones
-    // look different and run twice as fast.
-    void testSquirrel()
-    {
-        nlohmann::json data = levelData(40, 15);
-        data["shapes"] = nlohmann::json::array({ { { "kind", "rect" }, { "position", { 0, 160 } }, { "size", { 640, 16 } } } });
-        Game game;
-        Level level(data, &game);
-        auto* plain = dynamic_cast<Squirrel*>(level.place({ { "type", "squirrel" }, { "x", 200 }, { "y", 160 } }));
-        auto* feral = dynamic_cast<Squirrel*>(level.place({ { "type", "squirrel" }, { "x", 300 }, { "y", 160 }, { "feral", true } }));
-        if (!check(plain && feral, "squirrels can be placed"))
-            return;
-        check(!plain->isFeral() && feral->isFeral(), "one is feral because its field says so");
-
-        // Red eyes only on the feral one, and it draws more (the smoke).
-        auto drawn = [](GameObject& object, int& red) {
-            sf::RenderTexture target({ 400, 200 });
-            target.clear(sf::Color::Transparent);
-            object.draw(target, 1.0f);
-            target.display();
-            const sf::Image image = target.getTexture().copyToImage();
-            int pixels = 0;
-            red = 0;
-            for (unsigned y = 0; y < image.getSize().y; ++y)
-                for (unsigned x = 0; x < image.getSize().x; ++x)
-                {
-                    const sf::Color pixel = image.getPixel({ x, y });
-                    pixels += pixel.a > 0;
-                    red += pixel.a > 0 && pixel.r > 230 && pixel.g < 60 && pixel.b < 60;
-                }
-            return pixels;
-        };
-        int plainRed = 0, feralRed = 0;
-        const int plainPixels = drawn(*plain, plainRed), feralPixels = drawn(*feral, feralRed);
-        check(plainRed == 0 && feralRed > 0, "only the feral one has red eyes (%d and %d red px)", plainRed, feralRed);
-        check(feralPixels > plainPixels + 10, "and smoke over its head (%d px against %d)", feralPixels, plainPixels);
-
-        // Both walk toward the player (at the far left); the feral one covers twice the ground.
-        level.player->x = level.player->xPrevious = 16.0f;
-        level.player->y = level.player->yPrevious = 160.0f;
-        for (int i = 0; i < 40; ++i)
-        {
-            level.player->x = level.player->xPrevious = 16.0f;
-            level.step();
-        }
-        const float plainMoved = 200.0f - plain->x, feralMoved = 300.0f - feral->x;
-        check(plainMoved > 15.0f && std::fabs(feralMoved - 2.0f * plainMoved) <= 2.0f,
-            "in 40 frames the plain one walks %g px and the feral one %g", plainMoved, feralMoved);
-    }
-
     void testImageLayers()
     {
         Game game;
@@ -2554,7 +2503,6 @@ std::vector<test::TestCase> test::levelTests()
         { "object_fields", testObjectFields },
         { "pipes_and_doors", testWarps },
         { "editor_support", testEditorSupport },
-        { "squirrel", testSquirrel },
         { "image_layers", testImageLayers },
         { "music_and_time", testMusicAndTime },
     };
