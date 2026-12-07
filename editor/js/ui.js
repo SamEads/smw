@@ -431,7 +431,6 @@ export class UI {
   }
 
   drawObjectIcon(canvas, type) {
-    const sprite = this.editor.project.objectSprite(type);
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -455,15 +454,7 @@ export class UI {
       ctx.strokeRect((canvas.width - w) / 2 + 0.5, (canvas.height - zh) / 2 + 0.5, w - 1, zh - 1);
       return;
     }
-    if (!sprite || !ready(sprite.img)) {
-      ctx.fillStyle = "#f0f";
-      ctx.fillRect(8, 8, 16, 16);
-      return;
-    }
-    const scale = Math.min(canvas.width / sprite.w, canvas.height / sprite.h, 2);
-    const w = sprite.w * scale;
-    const h2 = sprite.h * scale;
-    ctx.drawImage(sprite.img, sprite.sx, sprite.sy, sprite.w, sprite.h, (canvas.width - w) / 2, (canvas.height - h2) / 2, w, h2);
+    // (Otherwise its picture is on its way.)
   }
 
   // ------------------------------------------------------------ palette

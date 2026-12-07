@@ -4,7 +4,7 @@ import { api } from "./api.js";
 import { buildTileCollision } from "./collision.js";
 import { formatJSON } from "./format.js";
 import { ImageLayer, Layer, Level, ObjectLayer } from "./level.js";
-import { Project, refreshImages, setImageLoadHandler } from "./project.js";
+import { Project, objectPreview, refreshImages, setImageLoadHandler } from "./project.js";
 import { Renderer } from "./renderer.js";
 import { singleTileStamp, transformStamp } from "./stamp.js";
 import { makeTile, describeTile } from "./tiles.js";
@@ -102,6 +102,9 @@ class Editor {
     } catch (error) {
       this.ui.toast(`Couldn't check tilesets: ${error.message}`, "error");
     }
+    this.project.setObjects((await api.objects()).objects);
+    // Ask for each type's picture now, so they're there when first needed.
+    for (const type of this.project.objectTypes()) objectPreview({ type });
     this.objectType = this.project.objectTypes()[0] || null;
 
     this.bindInput();

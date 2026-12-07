@@ -92,56 +92,6 @@ void Project::load(const nlohmann::json& data)
     current() = std::make_unique<Project>(std::move(fresh));
 }
 
-nlohmann::json ObjectField::valueOf(const nlohmann::json& object) const
-{
-    return object.contains(name) ? object[name] : fallback;
-}
-
-int ObjectField::optionOf(const nlohmann::json& object) const
-{
-    const nlohmann::json value = valueOf(object);
-    if (value.is_string())
-    {
-        auto found = std::find(options.begin(), options.end(), value.get<std::string>());
-        if (found != options.end())
-            return static_cast<int>(found - options.begin());
-    }
-    std::string allowed;
-    for (const std::string& option : options)
-        allowed += (allowed.empty() ? "" : ", ") + option;
-    throw std::runtime_error(name + " is " + value.dump() + ", which isn't one of: " + allowed);
-}
-
-const ObjectField* Project::field(const std::string& type, const std::string& name) const
-{
-    auto object = objects.find(type);
-    if (object == objects.end())
-        return nullptr;
-    auto found = object->second.fields.find(name);
-    return found == object->second.fields.end() ? nullptr : &found->second;
-}
-
-void Project::checkObject(const nlohmann::json& object) const
-{
-    auto found = objects.find(object.value("type", ""));
-    if (found == objects.end())
-        return;
-    for (const auto& [name, field] : found->second.fields)
-    {
-        if (field.options.empty())
-            continue;
-        try
-        {
-            field.optionOf(object);
-        }
-        catch (const std::exception& error)
-        {
-            throw std::runtime_error("object '" + found->first + "' at (" + object.value("x", nlohmann::json(0)).dump() + ", " +
-                object.value("y", nlohmann::json(0)).dump() + "): " + error.what());
-        }
-    }
-}
-
 const TilesetInfo& Project::tileset(const std::string& name) const
 {
     auto found = tilesets.find(name);
@@ -221,49 +171,6 @@ Project Project::parse(const nlohmann::json& data)
         }
 
         project.tilesets.emplace(name, std::move(tileset));
-    }
-
-    const nlohmann::json objects = data.value("objects", nlohmann::json::object());
-    for (const auto& [name, objectData] : objects.items())
-    {
-        ObjectInfo object;
-        object.sprite = objectData.value("sprite", "");
-        if (objectData.contains("origin"))
-            object.origin = { objectData["origin"].at(0).get<float>(), objectData["origin"].at(1).get<float>() };
-        if (objectData.contains("size"))
-            object.size = { objectData["size"].at(0).get<float>(), objectData["size"].at(1).get<float>() };
-        const nlohmann::json fields = objectData.value("fields", nlohmann::json::object());
-        for (const auto& [fieldName, fieldData] : fields.items())
-        {
-            const std::string where = "object '" + name + "', field '" + fieldName + "'";
-            if (fieldName == "type" || fieldName == "x" || fieldName == "y" || fieldName == "depth")
-                throw std::runtime_error(where + ": every object already has that");
-            ObjectField field;
-            field.name = fieldName;
-            if (fieldData.contains("options"))
-            {
-                field.options = fieldData["options"].get<std::vector<std::string>>();
-                if (field.options.empty())
-                    throw std::runtime_error(where + ": options is empty");
-            }
-            field.fallback = fieldData.value("default", field.options.empty() ? nlohmann::json() : nlohmann::json(field.options[0]));
-            field.palette = fieldData.value("palette", "");
-            if (!field.palette.empty() && field.options.empty())
-                throw std::runtime_error(where + ": a palette needs options (one palette row each)");
-            if (!field.options.empty())
-            {
-                try
-                {
-                    field.optionOf(nlohmann::json::object());
-                }
-                catch (const std::exception&)
-                {
-                    throw std::runtime_error(where + ": the default isn't one of the options");
-                }
-            }
-            object.fields.emplace(fieldName, std::move(field));
-        }
-        project.objects.emplace(name, std::move(object));
     }
 
     const nlohmann::json music = data.value("music", nlohmann::json::object());

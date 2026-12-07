@@ -43,35 +43,6 @@ struct TilesetInfo
     std::string texturePath(const std::string& theme) const;
 };
 
-// A setting each placed object of a type can have (the editor shows a control
-// for it). An object that doesn't set it has the default.
-struct ObjectField
-{
-    std::string name;
-    // The choices, if it's a pick-one field. Empty: any value.
-    std::vector<std::string> options;
-    nlohmann::json fallback;
-    // For a pick-one field that recolours the object: the palette image whose
-    // rows are the options, in order (see render/palette.h). Empty: none.
-    std::string palette;
-
-    // The object's value: its own, or the default.
-    nlohmann::json valueOf(const nlohmann::json& object) const;
-    // Which option the object has, counting from 0. Throws if its value isn't
-    // one of the options.
-    int optionOf(const nlohmann::json& object) const;
-};
-
-// An object type. `sprite`, `origin` and `size` are what the editor needs to
-// draw it; the game uses the type name and the fields.
-struct ObjectInfo
-{
-    std::string sprite;    // asset-relative image (a strip's first frame is used)
-    sf::Vector2f origin;   // the pixel of the image placed at the object's (x, y)
-    sf::Vector2f size;     // frame size in the image; 0 = the whole image / one strip frame
-    std::unordered_map<std::string, ObjectField> fields;
-};
-
 // A song. It plays `file` once up to loop.end, then repeats loop.start..loop.end
 // (end 0 = the end of the file). When the level's time runs low the game
 // switches to `hurry` (its own file and loop), or, if there is none, plays the
@@ -92,14 +63,13 @@ struct MusicInfo
     float pitch = 1.0f;
 };
 
-// assets/project.json: the tilesets, themes, tile behaviors and object types
-// shared by the game and the level editor. See docs/level-format.md.
+// assets/project.json: the tilesets, themes, tile behaviors and songs shared
+// by the game and the level editor. (Object types are in world/objects.h.) See docs/level-format.md.
 class Project
 {
 public:
     int tileSize = 16;
     std::unordered_map<std::string, TilesetInfo> tilesets;
-    std::unordered_map<std::string, ObjectInfo> objects;
     std::unordered_map<std::string, MusicInfo> music;
 
 public:
@@ -115,11 +85,6 @@ public:
     const TilesetInfo& tileset(const std::string& name) const;
     // nullptr if there is no such song.
     const MusicInfo* song(const std::string& name) const;
-    // nullptr if the object type has no such field (or doesn't exist).
-    const ObjectField* field(const std::string& type, const std::string& name) const;
-    // Throws, naming the object, if one of its values isn't allowed by its
-    // type's fields. Types and fields project.json doesn't list pass.
-    void checkObject(const nlohmann::json& object) const;
 
 private:
     static Project parse(const nlohmann::json& data);

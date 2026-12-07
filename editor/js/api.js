@@ -26,6 +26,8 @@ export const api = {
     if (!response.ok) throw new Error("can't open assets/project.json");
     return response.json();
   },
+  // The kinds of object a level can place, and their fields, from the game.
+  objects: () => request("GET", "/api/objects"),
   // How the game draws an object: { png, origin, body }, or { empty: true }
   // if it draws nothing or can't make the object.
   async preview(object) {

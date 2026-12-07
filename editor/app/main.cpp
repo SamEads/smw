@@ -39,6 +39,7 @@
 
 #include "game.h"
 #include "level.h"
+#include "objects.h"
 #include "palette.h"
 #include "player.h"
 #include "project.h"
@@ -406,6 +407,13 @@ namespace
             }
             std::sort(files.begin(), files.end());
             sendJson(response, { { "files", files } });
+        });
+
+        // The kinds of object a level can place and their fields, straight from
+        // the game's table (world/objects.cpp).
+        server.Get("/api/objects", [](const Request&, Response& response)
+        {
+            sendJson(response, { { "objects", Objects::describe() } });
         });
 
         // ?object=<the object's JSON>: how the game draws it (see objectPreview).

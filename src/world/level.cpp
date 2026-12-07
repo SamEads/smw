@@ -8,15 +8,9 @@
 #include <unordered_map>
 
 #include "backgroundlayer.h"
-#include "beachkoopa.h"
-#include "blueblock.h"
-#include "koopa.h"
-#include "palette.h"
+#include "objects.h"
 #include "player.h"
 #include "project.h"
-#include "qblock.h"
-#include "shell.h"
-#include "sineqblock.h"
 #include "tilecollision.h"
 #include "tilemaplayer.h"
 #include "warp.h"
@@ -43,89 +37,11 @@ namespace
         return { data.at(0).get<float>(), data.at(1).get<float>() };
     }
 
-    // Object types a level can place. `create` makes the object at (x, y)
-    // and returns it (or nullptr for markers like player_start). `spawns`:
-    // the object comes and goes with the camera through a spawn point (see
-    // SpawnPoint) instead of existing from the start.
-    struct ObjectType
-    {
-        std::function<GameObject*(Room&, const nlohmann::json&, float, float)> create;
-        bool spawns = false;
-    };
-
-    // Dresses an object in the palette row its "color" field picks (the
-    // field, its options and its palette are in project.json). Without such a
-    // field it keeps the colours it's painted in.
-    template <typename T>
-    T* colored(T* object, const char* type, const nlohmann::json& data)
-    {
-        const ObjectField* field = Project::get().field(type, "color");
-        if (field && !field->palette.empty())
-            object->setPalette(&Palette::get(field->palette), field->optionOf(data));
-        return object;
-    }
-
-    // An object's text field: its own value, else project.json's default
-    // for the field, else `fallback`.
-    std::string textField(const char* type, const char* name, const nlohmann::json& data, const char* fallback)
-    {
-        const ObjectField* field = Project::get().field(type, name);
-        const nlohmann::json value = field ? field->valueOf(data) : data.value(name, nlohmann::json(fallback));
-        return value.is_string() ? value.get<std::string>() : fallback;
-    }
-
-    Warp* makeWarp(Room& room, const char* type, Warp::Kind kind, const nlohmann::json& data, float x, float y)
-    {
-        Warp* warp = room.create<Warp>(&room, x, y, kind);
-        warp->name = textField(type, "name", data, "");
-        warp->to = textField(type, "to", data, "");
-        return warp;
-    }
-
-    Warp::Kind pipeKind(const nlohmann::json& data)
-    {
-        const std::string direction = textField("pipe", "direction", data, "down");
-        if (direction == "down") return Warp::Kind::PipeDown;
-        if (direction == "up") return Warp::Kind::PipeUp;
-        if (direction == "left") return Warp::Kind::PipeLeft;
-        if (direction == "right") return Warp::Kind::PipeRight;
-        throw std::runtime_error("pipe: direction is '" + direction + "', which isn't down, up, left or right");
-    }
-
     std::string describe(const Warp& warp)
     {
         const std::string what = warp.kind == Warp::Kind::Door ? "door" : "pipe";
         return what + (warp.name.empty() ? "" : " '" + warp.name + "'") + " at (" + std::to_string(static_cast<int>(warp.x)) + ", " +
             std::to_string(static_cast<int>(warp.y)) + ")";
-    }
-
-    const std::unordered_map<std::string, ObjectType>& objectTypes()
-    {
-        static const std::unordered_map<std::string, ObjectType> types = {
-            { "player_start", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                {
-                    static_cast<Level&>(room).playerStart = { x, y };
-                    return nullptr;
-                } } },
-            { "pipe", { [](Room& room, const nlohmann::json& data, float x, float y) -> GameObject*
-                { return makeWarp(room, "pipe", pipeKind(data), data, x, y); } } },
-            { "door", { [](Room& room, const nlohmann::json& data, float x, float y) -> GameObject*
-                { return makeWarp(room, "door", Warp::Kind::Door, data, x, y); } } },
-            { "qblock", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<QBlock>(&room, x, y); } } },
-            { "sineqblock", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<SineQBlock>(&room, x, y); } } },
-            // (Placed by its top-left corner, like the other blocks.)
-            { "blue_block", { [](Room& room, const nlohmann::json&, float x, float y) -> GameObject*
-                { return room.create<BlueBlock>(&room, x + 8.0f, y + 16.0f); } } },
-            { "beach_koopa", { [](Room& room, const nlohmann::json& data, float x, float y) -> GameObject*
-                { return colored(room.create<BeachKoopa>(&room, x, y), "beach_koopa", data); }, true } },
-            { "koopa", { [](Room& room, const nlohmann::json& data, float x, float y) -> GameObject*
-                { return colored(room.create<Koopa>(&room, x, y), "koopa", data); }, true } },
-            { "shell", { [](Room& room, const nlohmann::json& data, float x, float y) -> GameObject*
-                { return colored(room.create<Shell>(&room, x, y), "shell", data); }, true } },
-        };
-        return types;
     }
 }
 
@@ -195,35 +111,34 @@ void Level::load(const nlohmann::json& data)
             const int layerDepth = layerData.value("depth", 0);
             for (const auto& objectData : layerData["objects"])
             {
-                const std::string type = objectData.at("type").get<std::string>();
-                auto found = objectTypes().find(type);
-                if (found == objectTypes().end())
+                const std::string typeName = objectData.at("type").get<std::string>();
+                const ObjectType* type = Objects::find(typeName);
+                if (!type)
                 {
-                    std::cerr << "Level: unknown object type '" << type << "', skipped\n";
+                    std::cerr << "Level: unknown object type '" << typeName << "', skipped\n";
                     continue;
                 }
                 // A value its type doesn't offer stops the load here, not when it spawns.
-                Project::get().checkObject(objectData);
-                hasPlayerStart = hasPlayerStart || type == "player_start";
+                type->check(objectData);
+                hasPlayerStart = hasPlayerStart || typeName == "player_start";
                 const float x = objectData.at("x").get<float>();
                 const float y = objectData.at("y").get<float>();
                 const int depth = objectData.value("depth", layerDepth);
-                const auto& create = found->second.create;
-                if (found->second.spawns)
+                if (type->spawns)
                 {
                     SpawnPoint spawn;
                     spawn.x = x;
                     spawn.y = y;
-                    spawn.create = [create, objectData, x, y, depth](Room& room)
+                    spawn.create = [type, objectData, x, y, depth](Room& room)
                     {
-                        GameObject* object = create(room, objectData, x, y);
+                        GameObject* object = type->create(*type, room, objectData, x, y);
                         if (object)
                             object->depth = depth;
                         return object;
                     };
                     spawns.push_back(std::move(spawn));
                 }
-                else if (GameObject* object = create(*this, objectData, x, y))
+                else if (GameObject* object = type->create(*type, *this, objectData, x, y))
                     object->depth = depth;
             }
             continue;
@@ -331,11 +246,11 @@ void Level::load(const nlohmann::json& data)
 
 GameObject* Level::place(const nlohmann::json& object)
 {
-    auto found = objectTypes().find(object.value("type", ""));
-    if (found == objectTypes().end())
+    const ObjectType* type = Objects::find(object.value("type", ""));
+    if (!type)
         return nullptr;
-    Project::get().checkObject(object);
-    return found->second.create(*this, object, object.value("x", 0.0f), object.value("y", 0.0f));
+    type->check(object);
+    return type->create(*type, *this, object, object.value("x", 0.0f), object.value("y", 0.0f));
 }
 
 Warp* Level::entrance(const std::string& name) const

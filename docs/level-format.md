@@ -2,7 +2,7 @@
 
 Two kinds of JSON file, both plain text that is easy to diff:
 
-- `assets/project.json`: what exists. Tilesets, their themes and tile behaviors, and object types. The game and the level editor both read it.
+- `assets/project.json`: what exists. Tilesets, their themes and tile behaviors, and songs. The game and the level editor both read it.
 - `assets/levels/<name>.json`: one level. Tile, image and object layers, music and extra collision shapes.
 
 Edit them with the level editor (`build/bin/smw_editor`, see [editor/README.md](../editor/README.md)) or by hand. The game reloads both while it runs. Saving either file swaps in the new level and keeps the player and camera where they were. If a file fails to load, the error is printed and the current level keeps running.
@@ -33,9 +33,6 @@ Every theme of a tileset has the same layout, so tile 155 is the same shape in `
       }
     }
   },
-  "objects": {
-    "qblock": { "sprite": "sprites/qblock.png", "origin": [0, 0], "size": [16, 16] }
-  },
   "music": {
     "overworld": {
       "file": "music/overworld.ogg",
@@ -64,31 +61,28 @@ A surface line can't be vertical. Behaviors describe the tile as drawn in the PN
 
 `music` lists the songs a level can name. A song plays from the start of `file`, then repeats from `loop[0]` to `loop[1]` (seconds). Without `loop[1]` it repeats until the end of the file; without `loop` the whole file repeats. When a level's time drops below 100 the music stops, the hurry-up jingle plays, and then `hurry` starts. It has its own file and loop, in the same format. A song without `hurry` plays its normal file 1.25× faster instead. `volume` (0–1, default 0.9) and `pitch` (default 1) are optional.
 
-`objects` lists the object types a level can place. The game uses the names and the fields (below). `sprite`, `origin` (the image pixel placed at the object's x,y) and `size` (the frame size, for multi-frame images) tell the editor how to draw each type.
+## Object types
 
-An object type can also declare `fields`: settings each placed object of that type can have. The editor shows a control for each one when an object is selected.
+The kinds of object a level can place aren't in a file: they're declared in the game, in the table in `src/world/objects.cpp`. Each entry says how to make the object from its entry in a level file, and lists its **fields**: the settings each placed object of that type can have.
 
-```json
-"koopa": {
-  "sprite": "sprites/koopa/walk_strip2.png",
-  "origin": [8, 32],
-  "fields": {
-    "color": {
-      "options": ["green", "red", "blue", "yellow"],
-      "default": "green",
-      "palette": "sprites/palettes/koopa.png"
-    }
-  }
-}
+```cpp
+{ "koopa", [](Type type, Room& room, const Json& data, float x, float y) -> GameObject*
+    { return colored(room.create<Koopa>(&room, x, y), type, data); },
+    true, { ObjectField::choice("color", { "green", "red", "blue", "yellow" }, "sprites/palettes/koopa.png") } },
 ```
 
-- `options`: the choices, for a pick-one field (a dropdown in the editor). Without it the field takes any value: the editor shows a checkbox if the default is true or false, a number box if it's a number, and a text box otherwise.
-- `default`: what an object has when it doesn't set the field. Without it, the first option.
-- `palette`: for a pick-one field that recolours the object. It names a palette image (one palette per row, see `src/render/palette.h`) with one row per option, in the same order: here row 0 is green and row 1 red. The game and the editor both draw the object with the row of the option it picked. To add a colour, add an option and a row; no code changes.
+That is the only place a type or a field is written down. The level editor asks the game for the list, shows a control for each field of the selected object, and draws every object with the game's own code, so a new entry needs nothing else.
+
+- `ObjectField::choice(name, options, palette)`: pick one of the options (a dropdown); the first is the default. With a palette image (one palette per row, see `src/render/palette.h`), the options are its rows, in order.
+- `ObjectField::flag(name, default)`: true or false (a checkbox).
+- `ObjectField::number(name, default)` and `ObjectField::text(name, default)`: a number or text box.
+- In `create`, read an object's value with `type.option(name, data)` (which option, from 0), `type.flag(...)`, `type.number(...)` or `type.text(...)`.
+- `true` after `create` means the object comes and goes with the camera, like an enemy, instead of existing from the start.
+- A type the game doesn't draw, like a pipe mouth, gives the size of the area it covers last; the editor shows it as a box.
 
 In a level, a field is one more key on the object, written only when it differs from the default: `{ "type": "koopa", "x": 272, "y": 320, "color": "red" }`. The game refuses a level in which a pick-one field has a value that isn't one of its options.
 
-In the game's code, `Project::get().field("koopa", "color")` gives the field, and its `valueOf(object)` or `optionOf(object)` gives a placed object's value (see `colored()` in `src/world/level.cpp`).
+To make an object look different in the editor than in the game, override `GameObject::drawInEditor()` (see `src/world/sineqblock.cpp`).
 
 ## Level files
 

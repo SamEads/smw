@@ -234,22 +234,21 @@ export class Renderer {
 
   drawObject(object, world, selected) {
     const ctx = this.ctx;
-    // The game's own picture of it; until that arrives, the sprite
-    // project.json names for the type.
+    const project = this.editor.project;
+    // The game's own picture of it.
     const preview = objectPreview(object);
-    const sprite = preview ? null : this.editor.project.objectSprite(object.type, object);
     world();
     const box = this.objectBounds(object);
     if (preview) {
       ctx.drawImage(preview.img, object.x - preview.ox, object.y - preview.oy);
-    } else if (sprite && ready(sprite.img)) {
-      ctx.drawImage(sprite.img, sprite.sx, sprite.sy, sprite.w, sprite.h, object.x - sprite.ox, object.y - sprite.oy, sprite.w, sprite.h);
-    } else if (this.editor.project.objectZone(object.type)) {
+    } else if (project.objectZone(object.type)) {
       this.drawZone(object, box);
-    } else {
+    } else if (!project.objectTypes().includes(object.type)) {
+      // A type the game doesn't have.
       ctx.fillStyle = "rgba(255,0,255,0.6)";
       ctx.fillRect(box.x, box.y, box.w, box.h);
     }
+    // (Otherwise its picture is on its way.)
     if (selected) {
       ctx.lineWidth = 2 / this.scale;
       ctx.strokeStyle = "#ffd84a";
@@ -322,9 +321,7 @@ export class Renderer {
     if (preview) return { x: object.x + preview.body.x, y: object.y + preview.body.y, w: preview.body.w, h: preview.body.h };
     const zone = this.editor.project.objectZone(object.type);
     if (zone) return { x: object.x, y: object.y, w: zone.w, h: zone.h };
-    const sprite = this.editor.project.objectSprite(object.type);
-    if (!sprite) return { x: object.x, y: object.y, w: 16, h: 16 };
-    return { x: object.x - sprite.ox, y: object.y - sprite.oy, w: sprite.w, h: sprite.h };
+    return { x: object.x, y: object.y, w: 16, h: 16 };
   }
 
   // Three weights of line: screen edges (256 x 224 px, 16 x 14 tiles), the

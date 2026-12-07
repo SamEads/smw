@@ -58,12 +58,12 @@ The same tools do different jobs when an object layer is active:
 | key | tool | |
 |---|---|---|
 | B | Brush | Pick a type in the sidebar. Click places one; dragging paints one in every grid cell it crosses, and never two of the same type in the same spot. It never moves what's already there. Right-drag deletes; Alt+click picks the type under the pointer. |
-| M | Select | Click an object to select it, Ctrl+click to add or remove one, or drag a box around several. Drag a selected object to move them all, Alt+drag to move a copy. Arrows nudge by 1 px (Shift: one grid step). Ctrl+C / X / V, Ctrl+A, Delete. With one object selected, the inspector edits its x, y and depth, the fields its type declares in `project.json` (a koopa's color, say; see [the level format](../docs/level-format.md)), and any other properties as JSON. Objects are drawn in the colour they've picked. |
+| M | Select | Click an object to select it, Ctrl+click to add or remove one, or drag a box around several. Drag a selected object to move them all, Alt+drag to move a copy. Arrows nudge by 1 px (Shift: one grid step). Ctrl+C / X / V, Ctrl+A, Delete. With one object selected, the inspector edits its x, y and depth, the fields the game gives its type (a koopa's color, say; see [object types](../docs/level-format.md#object-types)), and any other properties as JSON. Objects are drawn in the colour they've picked. |
 | E | Eraser | Click or drag over objects to delete them. |
 
 Objects are shown as the game draws them: the application makes each kind of object with its fields, draws it once with the game's own code, and hands the page the picture, along with where its origin is. So a recoloured koopa, or anything else an object's drawing code does, shows up in the editor without any editor code. An object can also look different in the editor than in the game by overriding `GameObject::drawInEditor()` in C++: the orbiting block (`src/world/sineqblock.cpp`) uses it to show the circle it travels. Art edited elsewhere is picked up when you come back to the editor.
 
-(While a picture is on its way, or if the game refuses to make the object, it falls back to the `sprite`, `origin` and `size` that `project.json` gives its type.)
+The list of object types, and the fields each one has, also comes from the game: the table in `src/world/objects.cpp` (see [object types](../docs/level-format.md#object-types)). Adding an entry there is all it takes for a new kind of object to appear in the editor, with its controls.
 
 An object type with no sprite but a size, such as `pipe` and `door`, is drawn as a labelled box: its name inside, an arrow for the way in, and where it leads underneath. Fill in `name` and `to` in the inspector to connect areas (see [pipes and doors](../docs/level-format.md#pipes-and-doors)); the check after each save reports a `to` that leads nowhere.
 

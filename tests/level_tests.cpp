@@ -33,6 +33,7 @@
 #include "koopa.h"
 #include "level.h"
 #include "musicplayer.h"
+#include "objects.h"
 #include "palette.h"
 #include "player.h"
 #include "points.h"
@@ -1773,10 +1774,14 @@ namespace
     // of the koopa palette, and survives koopa -> shell -> koopa.
     void testObjectFields()
     {
-        const Project& project = Project::get();
+        // The palette the koopa family's colours are rows of.
+        const auto colorOf = [](const char* type) {
+            const ObjectType* found = Objects::find(type);
+            return found ? found->field("color") : nullptr;
+        };
         for (const char* type : { "koopa", "shell", "beach_koopa" })
         {
-            const ObjectField* color = project.field(type, "color");
+            const ObjectField* color = colorOf(type);
             if (!check(color && !color->palette.empty(), "%s has a color field with a palette", type))
                 return;
             // One palette row per option, or a colour would silently draw as another.
@@ -1785,12 +1790,42 @@ namespace
                 color->options.size(), palette.getSize().y);
             check(color->optionOf(nlohmann::json::object()) == 0, "%s: the default color is the palette's row 0", type);
         }
-        check(project.field("koopa", "colour") == nullptr && project.field("qblock", "color") == nullptr,
-            "a field that isn't declared isn't there");
+        check(Objects::find("koopa")->field("colour") == nullptr && colorOf("qblock") == nullptr && Objects::find("squid") == nullptr,
+            "a field or a type that isn't declared isn't there");
+        bool caught = false;
+        try
+        {
+            Objects::find("koopa")->flag("winged", nlohmann::json::object());
+        }
+        catch (const std::logic_error&)
+        {
+            caught = true;
+        }
+        check(caught, "code that asks a type for a field it doesn't declare is told so");
+
+        // What the editor is told.
+        const nlohmann::json described = Objects::describe();
+        nlohmann::json koopa, pipe;
+        std::vector<std::string> order;
+        for (const auto& entry : described)
+        {
+            order.push_back(entry["type"]);
+            if (entry["type"] == "koopa")
+                koopa = entry;
+            if (entry["type"] == "pipe")
+                pipe = entry;
+        }
+        check(order.size() == Objects::all().size() && order.front() == "player_start", "the editor's list has every type, in the table's order");
+        check(koopa["fields"].size() == 1 && koopa["fields"][0]["name"] == "color" && koopa["fields"][0]["default"] == "green" &&
+                koopa["fields"][0]["options"].size() == 4 && !koopa.contains("zone"),
+            "a koopa is described with its color options (%s)", koopa.dump().c_str());
+        check(pipe["zone"] == nlohmann::json({ 32.0, 32.0 }) && pipe["fields"].size() == 3 && pipe["fields"][1]["name"] == "name" &&
+                pipe["fields"][1]["default"] == "" && !pipe["fields"][1].contains("options"),
+            "a pipe is described with its zone and text fields (%s)", pipe.dump().c_str());
 
         // Every colour painted in the family's strips is in row 0, so every pixel can be recoloured.
         {
-            const sf::Image palette(GetAssetDirectory(project.field("koopa", "color")->palette));
+            const sf::Image palette(GetAssetDirectory(colorOf("koopa")->palette));
             for (const char* folder : { "sprites/koopa", "sprites/shell_green", "sprites/beach_koopa" })
                 for (const auto& entry : std::filesystem::directory_iterator(GetAssetDirectory(folder)))
                 {
@@ -1853,7 +1888,7 @@ namespace
         // and whoever gets into a blue shell, a blue koopa walks out.
         {
             ShellRoom room({});
-            const Palette* palette = &Palette::get(project.field("koopa", "color")->palette);
+            const Palette* palette = &Palette::get(colorOf("koopa")->palette);
             Koopa* koopa = room.level->create<Koopa>(room.level.get(), 100.0f, SHELL_FLOOR);
             koopa->setPalette(palette, 2);
             koopa->direction = -1;
