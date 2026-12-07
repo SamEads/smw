@@ -11,6 +11,7 @@
 #include "qblock.h"
 #include "shell.h"
 #include "sineqblock.h"
+#include "squirrel.h"
 #include "warp.h"
 
 // ------------------------------------------------------------------ the table
@@ -87,6 +88,14 @@ namespace
             { "shell", [](Type type, Room& room, const Json& data, float x, float y) -> GameObject*
                 { return colored(room.create<Shell>(&room, x, y), type, data); },
                 true, { shellColor() } },
+
+            { "squirrel", [](Type type, Room& room, const Json& data, float x, float y) -> GameObject*
+                {
+                    auto* squirrel = room.create<Squirrel>(&room, x, y);
+                    squirrel->setFeral(type.flag("feral", data));
+                    return squirrel;
+                },
+                true, { ObjectField::flag("feral") } },
         };
     }
 }
