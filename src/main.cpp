@@ -199,15 +199,15 @@ int main(int argc, char** argv)
 		float gameScaleX = windowSize.x / (float)GAME_WIDTH;
 		float gameScaleY = windowSize.y / (float)GAME_HEIGHT;
 		float gameScaleMin = std::min(gameScaleX, gameScaleY);
-		float flooredGameScaleMin = std::floorf(gameScaleMin);
+		float flooredGameScaleMin = std::floor(gameScaleMin);
 		if (flooredGameScaleMin != 0.0f)
 			gameScaleMin = flooredGameScaleMin;
 		float myRelationX =  rtSize.x / (float)GAME_WIDTH;
 		float myRelationY = rtSize.y / (float)GAME_HEIGHT;
 		bg.setScale({ gameScaleMin, gameScaleMin });
 		auto bgSize = bg.getTexture().getSize();
-		float repeatX = MathHelper::max(1.0f, std::ceilf(windowSize.x / (gameScaleMin * (float)bgSize.x)));
-		float repeatY = MathHelper::max(1.0f, std::ceilf(windowSize.y / (gameScaleMin * (float)bgSize.y)));
+		float repeatX = MathHelper::max(1.0f, std::ceil(windowSize.x / (gameScaleMin * (float)bgSize.x)));
+		float repeatY = MathHelper::max(1.0f, std::ceil(windowSize.y / (gameScaleMin * (float)bgSize.y)));
 		for (int i = 0; i < repeatX; ++i)
 		{
 			for (int j = 0; j < repeatY; ++j)
@@ -218,16 +218,16 @@ int main(int argc, char** argv)
 		}
 		ss.setScale({ gameScaleMin / myRelationX, gameScaleMin / myRelationY });
 		ss.setOrigin({ (float)rtSize.x / 2.0f, (float)rtSize.y / 2.0f });
-		ss.setPosition({ std::floorf(windowSize.x / 2.0f), std::floorf(windowSize.y / 2.0f) });
-		float borderSize = std::floorf(gameScaleMin) * 2.0f;
+		ss.setPosition({ std::floor(windowSize.x / 2.0f), std::floor(windowSize.y / 2.0f) });
+		float borderSize = std::floor(gameScaleMin) * 2.0f;
 		sf::RectangleShape rs({ rtSize.x * ss.getScale().x + borderSize, rtSize.y * ss.getScale().y + borderSize });
 		rs.setFillColor({ sf::Color::Black });
 		rs.setPosition({ ss.getPosition().x - rs.getSize().x / 2.0f, ss.getPosition().y - rs.getSize().y / 2.0f });
 		sf::Color downColor(168, 152, 120);
-		float dropShadowSize = std::floorf(gameScaleMin) * 8.0f;
+		float dropShadowSize = std::floor(gameScaleMin) * 8.0f;
 		for (int i = 0; i < 3; ++i)
 		{
-			float dropShadowInner = std::floorf(gameScaleMin) * i * 2.0f;
+			float dropShadowInner = std::floor(gameScaleMin) * i * 2.0f;
 			sf::RectangleShape dropShadow({ rtSize.x * ss.getScale().x - dropShadowInner, rtSize.y * ss.getScale().y - dropShadowInner });
 			dropShadow.setFillColor({ downColor });
 			dropShadow.setPosition({ ss.getPosition().x - dropShadow.getSize().x / 2.0f + dropShadowSize, ss.getPosition().y - dropShadow.getSize().y / 2.0f + dropShadowSize });

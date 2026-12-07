@@ -27,11 +27,11 @@ void BackgroundLayer::draw(sf::RenderTarget &target, float interp)
     float x = offsetX + camX * parallaxX;
     float y = static_cast<float>(room->height) - height + offsetY - distanceFromBottom * parallaxY;
     if (repeatX)
-        x += std::floorf((viewLeft - x) / width) * width;
+        x += std::floor((viewLeft - x) / width) * width;
     if (repeatY)
-        y += std::floorf((viewTop - y) / height) * height;
-    const float startX = std::floorf(x);
-    const float startY = std::floorf(y);
+        y += std::floor((viewTop - y) / height) * height;
+    const float startX = std::floor(x);
+    const float startY = std::floor(y);
 
     for (float drawY = startY; drawY < viewBottom; drawY += height)
     {

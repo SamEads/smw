@@ -2250,13 +2250,21 @@ namespace
         check(baci && baci->hurry.file.empty() && baci->pitch == 1.1f, "baci_perugina: no hurry file, pitch 1.1");
         check(project.song("nope") == nullptr, "unknown song is nullptr");
 
-        // Every song's files open, and their loops fit inside them.
+        // Every song's files open, and their loops fit inside them. (The songs
+        // are built by resources/music/compose.py and aren't in the repository,
+        // so one that hasn't been built is skipped rather than failed.)
+        int notBuilt = 0;
         for (const auto& [name, song] : project.music)
         {
             for (const MusicInfo::Part* part : { &song.normal, &song.hurry })
             {
                 if (part->file.empty())
                     continue;
+                if (!std::filesystem::exists(GetAssetDirectory(part->file)))
+                {
+                    ++notBuilt;
+                    continue;
+                }
                 sf::Music music;
                 if (!check(music.openFromFile(GetAssetDirectory(part->file)), "%s: open %s", name.c_str(),
                         part->file.c_str()))
@@ -2266,6 +2274,8 @@ namespace
                     "%s: loop [%g, %g] inside the %gs file", part->file.c_str(), part->loopStart, part->loopEnd, duration);
             }
         }
+        if (notBuilt > 0)
+            std::printf("    (%d music files aren't built, skipped)\n", notBuilt);
 
         Game game;
         nlohmann::json data = levelData(4, 3);

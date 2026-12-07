@@ -714,9 +714,9 @@ void Player::handleJumping()
 		// AudioManager.play_sfx(AudioManager.SoundEffect.JUMP);
     }
 
-    if (!spinJumping && std::fabsf(hspd) >= P_METER_START_SPEED)
+    if (!spinJumping && std::fabs(hspd) >= P_METER_START_SPEED)
     {
-        altScuttleTimer = std::floorf(std::fabsf(hspd) * 4.0f);
+        altScuttleTimer = std::floor(std::fabs(hspd) * 4.0f);
         leaveGroundSpeed = hspd;
     }
 		
@@ -850,7 +850,7 @@ void Player::handleFloorAnimations()
     float mult = (isPMeterFull()) ? 0.2f : 0.15f;
     if (altScuttleTimer > 0)
     {
-        sprite.frame += MathHelper::max(0.125f, MathHelper::max(std::fabsf(hspd), std::fabsf(leaveGroundSpeed)) * mult);
+        sprite.frame += MathHelper::max(0.125f, MathHelper::max(std::fabs(hspd), std::fabs(leaveGroundSpeed)) * mult);
     }
     else if (walkingAgainstWall)
     {
