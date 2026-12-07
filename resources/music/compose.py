@@ -186,7 +186,8 @@ A_CHORDS = ["C", "C", "F", "C", "Dm", "G", "C", "G"]
 A2_CHORDS = ["C", "Am", "F", "G", "C", "F", "G", "C"]
 B_CHORDS = ["F", "F", "C", "Am", "Dm", "G", "Em|A7", "Dm|G7"]
 
-INTRO_LEAD = "R:2.5 G4:.5 A4:.5 B4:.5 C5:.5 D5:.5 E5:.5 F5:.5 R:.5 G5:.5"
+# A pickup over the groove: a nod at the motif, then down the chord and a step up into the tune.
+INTRO_LEAD = "R:2 E5:.5 G5:.5 E5:1 G5:1 F5:.5 D5:.5 B4:.5 C5:.5 D5:1"
 A_LEAD = (
     "E5:.5 G5:.5 C6:1 B5:.5 A5:.5 G5:1 "
     "E5:.5 F5:.5 G5:1.5 R:.5 E5:.5 D5:.5 "
@@ -261,7 +262,12 @@ def third_below(m, name):
 
 def map_score():
     """[(beat, beats, instrument, midi, velocity, pan or None)]; returns
-    (events, intro beats, body beats)."""
+    (events, intro beats, body beats).
+
+    A small band, so the tune is easy to hear: one instrument carries it,
+    low, with a harmony part under it; the bass bounces, and the chords are
+    short stabs on beats 2 and 4. A on marimba, A2 on flute with the marimba
+    under it, B on steel drums over quiet strings."""
     ev = []
 
     def add(beat, beats, inst, m, vel, pan=None):
@@ -287,50 +293,50 @@ def map_score():
     def chord_at(beat):
         return next(c for b, d, c, _ in reversed(all_chords) if b <= beat + 1e-6)
 
-    # Melody, its doubling and its harmony.
+    def under(m, beats, name):
+        """The harmony note: a third below, but a note of the chord under a
+        tune note that rests on one, so the long notes sound settled."""
+        if beats >= 1 and m % 12 in {t % 12 for t in chord(name)}:
+            return chord_tone_below(m, name)
+        return third_below(m, name)
+
+    # The tune, an octave under where it is written.
     intro, _ = line(INTRO_LEAD, 0)
     for b, d, m in intro:
-        add(b, d, "lead", m, 0.9)
-        add(b, d, "marimba", m - 12, 0.7)
+        add(b, d, "mallet", m - 12, 1.0)
     for start, chords, lead, kind in starts:
         notes, _ = line(lead, start)
         for b, d, m in notes:
-            harmony = third_below(m, chord_at(b))
+            harmony = under(m, d, chord_at(b)) - 12
             if kind == "A":
-                add(b, d, "lead", m, 1.0)
-                add(b, d, "marimba", m - 12, 0.8)
+                add(b, d, "mallet", m - 12, 1.15)
                 if b - start >= 16:  # the second half thickens
-                    add(b, d, "lead2", harmony, 0.7)
+                    add(b, d, "marimba", harmony, 0.9, 0.3)
             elif kind == "A2":
-                add(b, d, "lead", m, 1.0)
-                add(b, d, "lead2", harmony, 0.8)
-                add(b, d, "glock", m, 0.5)
+                add(b, d, "lead", m - 12, 0.8)
+                add(b, d, "marimba", harmony, 0.9)
+                add(b, d, "glock", m, 0.35)
             else:
-                # Steel drums take the tune an octave down; a flute keeps it on top.
-                add(b, d, "steel", m - 12, 1.0)
-                add(b, d, "steel2", harmony - 12, 0.7)
-                add(b, d, "lead2", m, 0.8, -0.2)
+                add(b, d, "steel", m - 12, 0.65)
+                add(b, d, "steel2", harmony, 0.5)
 
     for i, (beat, beats, name, kind) in enumerate(all_chords):
-        # Strings: the whole chord, spread across the stereo field.
-        pad = voiced(name, 64)
-        for k, m in enumerate(pad):
-            add(beat, beats * 0.97, "strings", m, 0.6 if kind == "intro" else 0.85, -0.6 + 1.2 * k / (len(pad) - 1))
-        # Comping: electric piano on every offbeat, piano on the accents.
-        comp = voiced(name, 59)
-        for k in range(int(beats)):
-            accent = k % 2 == 1
-            for m in comp:
-                add(beat + k + 0.5, 0.3, "epiano", m, 0.9 if accent else 0.6)
-            if accent:
-                for m in pad:
-                    add(beat + k + 0.5, 0.35, "piano", m, 0.7)
-        # Marimba arpeggios where it isn't doubling the melody.
-        if kind in ("A2", "B"):
-            tones = voiced(name, 67)
-            cycle = tones + tones[-2:0:-1]
-            for k in range(int(beats * 2)):
-                add(beat + k * 0.5, 0.4, "marimba", cycle[k % len(cycle)], 0.6 if k % 2 == 0 else 0.45)
+        # Chords: short stabs on beats 2 and 4, just under the tune, with an
+        # answer on the offbeat once the tune has been heard through.
+        tones = chord(name)
+        if len(tones) == 4:
+            del tones[2]  # no fifth when there's a seventh
+        stab = sorted(55 + (m - 55) % 12 for m in tones)
+        for k in range(1, int(beats), 2):
+            for m in stab:
+                add(beat + k, 0.3, "epiano", m, 0.8)
+                if kind in ("A2", "B"):
+                    add(beat + k + 0.5, 0.3, "epiano", m, 0.5)
+        # Strings: only in the B section, quietly, spread across the stereo field.
+        if kind == "B":
+            pad = voiced(name, 59)
+            for k, m in enumerate(pad):
+                add(beat, beats * 0.97, "strings", m, 0.4, -0.6 + 1.2 * k / (len(pad) - 1))
         # Bass: root, a push, fifth, octave, then a step into the next chord.
         root = chord(name)[0] - 12
         following = all_chords[i + 1] if i + 1 < len(all_chords) else all_chords[len(INTRO_CHORDS)]
@@ -343,7 +349,7 @@ def map_score():
         for k, d, m in pattern:
             add(beat + k, d, "bass", m, 1.0 if k == 0 else 0.85)
 
-    # Drums.
+    # Drums: a light kit, with bongos in the B section only.
     total_bars = (intro_beats + 2 * body_beats) // 4
     b_bars = set()
     for start, chords, _, kind in starts:
@@ -352,30 +358,27 @@ def map_score():
     fill_bars = {int(start) // 4 + len(chords) - 1 for start, chords, _, kind in starts if kind in ("A2", "B")}
     for bar in range(total_bars):
         t0 = bar * 4
-        if bar == 0:
-            for k in (0, 1, 2, 3):
-                add(t0 + k, 0.5, "hat", 72, 0.6)
-            continue
-        if bar == 1:
-            for k in (0, 1, 2, 2.5, 3, 3.5):
-                add(t0 + k, 0.5, "snare", 72, 0.5 + k / 8)
-            continue
         for k in range(8):
-            add(t0 + k * 0.5, 0.5, "hat", 72, 0.7 if k % 2 == 0 else 0.45)
-        add(t0, 1, "kick", 72, 1.0)
-        add(t0 + 2, 1, "kick", 72, 1.0)
+            add(t0 + k * 0.5, 0.5, "hat", 72, 0.6 if k % 2 == 0 else 0.4)
+        add(t0, 1, "kick", 72, 0.9)
+        add(t0 + 2, 1, "kick", 72, 0.9)
+        if bar < 2:  # the intro: no backbeat yet, and a pickup into the tune
+            if bar == 1:
+                for k in (3, 3.5):
+                    add(t0 + k, 0.5, "snare", 72, 0.3 + k / 10)
+            continue
         if bar % 2 == 1:
-            add(t0 + 1.5, 1, "kick", 72, 0.7)
+            add(t0 + 1.5, 1, "kick", 72, 0.6)
         if bar in fill_bars:
-            for k in (1, 2, 2.5, 3, 3.5):
-                add(t0 + k, 0.5, "snare", 72, 0.6 + k / 10)
+            add(t0 + 1, 1, "snare", 72, 0.7)
+            for k in (2.5, 3, 3.5):
+                add(t0 + k, 0.5, "snare", 72, 0.4 + k / 10)
         else:
-            add(t0 + 1, 1, "snare", 72, 1.0)
-            add(t0 + 3, 1, "snare", 72, 1.0)
-        # Bongos: a light pattern throughout, busier in the B section.
-        hits = ((0.5, 58), (1.5, 53), (2.5, 58), (3, 58), (3.5, 53)) if bar in b_bars else ((1.5, 58), (3, 58), (3.5, 53))
-        for k, m in hits:
-            add(t0 + k, 0.5, "bongo", m, 0.8 if bar in b_bars else 0.55, 0.5 if m == 58 else 0.2)
+            add(t0 + 1, 1, "snare", 72, 0.7)
+            add(t0 + 3, 1, "snare", 72, 0.7)
+        if bar in b_bars:
+            for k, m in ((0.5, 58), (1.5, 53), (2.5, 58), (3.5, 53)):
+                add(t0 + k, 0.5, "bongo", m, 0.6, 0.5 if m == 58 else 0.2)
     return ev, intro_beats, body_beats
 
 
@@ -2232,7 +2235,8 @@ def write_audio(audio, path):
 # `once`: a jingle that plays once, written to that path (relative to the
 # output folder) instead of a looping .ogg.
 SONGS = {
-    "map": {"score": map_score, "bpm": 132, "swing": 0.62, "grid": 1.0, "hurry": None},
+    "map": {"score": map_score, "bpm": 132, "swing": 0.62, "grid": 1.0, "hurry": None,
+            "ceiling": 0.6},  # a small band, so limited a little harder to sit as loud
     "overworld": {"score": overworld_score, "bpm": 135, "swing": 2 / 3, "grid": 0.5, "hurry": 1.3},
     "athletic": {"score": athletic_score, "bpm": ATH_BPM, "swing": 0.5, "grid": 1.0, "hurry": 1.25},
     "underground": {"score": underground_score, "bpm": 112, "swing": 0.6, "grid": 0.5, "hurry": 1.25,
