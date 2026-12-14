@@ -51,10 +51,17 @@ find_package(Threads REQUIRED)
 add_executable(smw_editor editor/app/main.cpp)
 target_link_libraries(smw_editor PRIVATE smw_core Threads::Threads)
 
-# The window is the system's web view. On Linux that's WebKitGTK; without its
-# development files the editor still builds, and opens in the browser instead.
-#   Fedora: sudo dnf install gtk4-devel webkitgtk6.0-devel
-#   Ubuntu: sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev
+# Chromium's Wayland app window follows the compositor's presentation clock.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_program(SMW_EDITOR_CHROMIUM NAMES google-chrome-stable google-chrome chromium chromium-browser)
+    if(SMW_EDITOR_CHROMIUM)
+        target_sources(smw_editor PRIVATE editor/app/chromium.cpp)
+        target_compile_definitions(smw_editor PRIVATE SMW_EDITOR_CHROMIUM="${SMW_EDITOR_CHROMIUM}")
+        message(STATUS "smw_editor: standalone Chromium window using ${SMW_EDITOR_CHROMIUM}")
+    endif()
+endif()
+
+# Keep the system web view available when Chromium is absent or fails to start.
 set(SMW_EDITOR_WINDOW ON)
 if(UNIX AND NOT APPLE)
     # Which WebKitGTK there is, newest first, each with the GTK it goes with.
@@ -76,9 +83,9 @@ if(UNIX AND NOT APPLE)
     endif()
     if(WEBVIEW_WEBKITGTK_API STREQUAL "")
         set(SMW_EDITOR_WINDOW OFF)
-        message(STATUS "WebKitGTK not found: smw_editor will open in the web browser instead of its own window")
+        message(STATUS "smw_editor: WebKitGTK unavailable")
     else()
-        message(STATUS "smw_editor: window with WebKitGTK ${WEBVIEW_WEBKITGTK_API}")
+        message(STATUS "smw_editor: WebKitGTK ${WEBVIEW_WEBKITGTK_API} available")
     endif()
 endif()
 if(SMW_EDITOR_WINDOW)
@@ -93,5 +100,7 @@ if(SMW_EDITOR_WINDOW)
 endif()
 
 add_custom_target(link_target ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/bin
     COMMAND ${CMAKE_COMMAND} -E create_symlink ${ASSETS_DIR} ${CMAKE_BINARY_DIR}/bin/assets
     COMMAND ${CMAKE_COMMAND} -E create_symlink ${PROJECT_SOURCE_DIR}/editor ${CMAKE_BINARY_DIR}/bin/editor)
+add_dependencies(smw_editor link_target)

@@ -194,21 +194,24 @@ export class Renderer {
     const [repeatX, repeatY] = layer.repeat;
     const iw = img.naturalWidth;
     const ih = img.naturalHeight;
-    // Same placement as BackgroundLayer::draw, with the editor view as the camera.
-    let x = layer.offset[0] + visible.x0 * px;
-    let y = H - ih + layer.offset[1] - (H - visible.y1) * py;
-    if (repeatX) x += Math.floor((visible.x0 - x) / iw) * iw;
-    if (repeatY) y += Math.floor((visible.y0 - y) / ih) * ih;
-    x = Math.floor(x);
-    y = Math.floor(y);
+    const x = layer.offset[0] + visible.x0 * px;
+    const y = H - ih + layer.offset[1] - (H - visible.y1) * py;
+    // Snap after applying parallax and zoom. Snapping in level pixels makes
+    // a background jump backwards as the camera moves between those pixels.
+    const scale = this.scale;
+    const screenX = Math.round((x - visible.x0) * scale);
+    const screenY = Math.round((y - visible.y0) * scale);
+    const firstX = repeatX ? Math.floor(-screenX / (iw * scale)) * iw : 0;
+    const firstY = repeatY ? Math.floor(-screenY / (ih * scale)) * ih : 0;
     if (editor.options.dimOthers && index !== editor.activeLayer) ctx.globalAlpha = 0.3;
     world();
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, W, H);
     ctx.clip();
-    for (let dy = y; dy < visible.y1; dy += ih) {
-      for (let dx = x; dx < visible.x1; dx += iw) {
+    ctx.setTransform(scale, 0, 0, scale, screenX, screenY);
+    for (let dy = firstY; screenY + dy * scale < this.canvas.height; dy += ih) {
+      for (let dx = firstX; screenX + dx * scale < this.canvas.width; dx += iw) {
         ctx.drawImage(img, dx, dy);
         if (!repeatX) break;
       }
@@ -330,7 +333,7 @@ export class Renderer {
   drawGrid(visible, S, ox, oy, W, H) {
     const ctx = this.ctx;
     const size = this.editor.project.tileSize;
-    const grid = this.editor.options.snap;
+    const { snapX, snapY } = this.editor.options;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const x0 = Math.max(0, visible.x0);
     const x1 = Math.min(W, visible.x1);
@@ -340,27 +343,34 @@ export class Renderer {
     // "difference" keeps lines visible on light and dark backgrounds alike.
     ctx.globalCompositeOperation = "difference";
     // `covered(v, screen)`: a heavier line is already drawn at v.
-    const strokeSet = (spacing, alpha, covered) => {
-      if (spacing * S < 6) return;
+    const strokeSet = (stepX, stepY, alpha, covered) => {
+      const showX = stepX * S >= 6;
+      const showY = stepY * S >= 6;
+      if (!showX && !showY) return;
       ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
       ctx.beginPath();
-      for (let v = Math.ceil(x0 / spacing) * spacing; v <= x1; v += spacing) {
-        if (covered(v, 256)) continue;
-        const sx = Math.round(ox + v * S) + 0.5;
-        ctx.moveTo(sx, oy + y0 * S);
-        ctx.lineTo(sx, oy + y1 * S);
+      if (showX) {
+        for (let v = Math.ceil(x0 / stepX) * stepX; v <= x1; v += stepX) {
+          if (covered(v, 256)) continue;
+          const sx = Math.round(ox + v * S) + 0.5;
+          ctx.moveTo(sx, oy + y0 * S);
+          ctx.lineTo(sx, oy + y1 * S);
+        }
       }
-      for (let v = Math.ceil(y0 / spacing) * spacing; v <= y1; v += spacing) {
-        if (covered(v, 224)) continue;
-        const sy = Math.round(oy + v * S) + 0.5;
-        ctx.moveTo(ox + x0 * S, sy);
-        ctx.lineTo(ox + x1 * S, sy);
+      if (showY) {
+        for (let v = Math.ceil(y0 / stepY) * stepY; v <= y1; v += stepY) {
+          if (covered(v, 224)) continue;
+          const sy = Math.round(oy + v * S) + 0.5;
+          ctx.moveTo(ox + x0 * S, sy);
+          ctx.lineTo(ox + x1 * S, sy);
+        }
       }
       ctx.stroke();
     };
-    const coarse = Math.max(grid, size);
-    if (grid < size) strokeSet(grid, 0.08, (v) => v % size === 0);
-    strokeSet(coarse, 0.16, (v, screen) => v % screen === 0);
+    const fineX = snapX < size && size % snapX === 0;
+    const fineY = snapY < size && size % snapY === 0;
+    strokeSet(fineX ? snapX : 0, fineY ? snapY : 0, 0.08, (v, screen) => v % size === 0 || v % screen === 0);
+    strokeSet(fineX ? size : snapX, fineY ? size : snapY, 0.16, (v, screen) => v % screen === 0);
     // Screen edges always show, whatever the zoom.
     ctx.strokeStyle = "rgba(255,255,255,0.45)";
     ctx.beginPath();

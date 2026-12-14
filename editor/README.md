@@ -10,16 +10,11 @@ build/bin/smw_editor --browser    # opens it in the web browser instead
 build/bin/smw_editor --serve --port 9000    # only serves it, on that port
 ```
 
-The interface is a web page (plain JavaScript in `editor/js/`), shown in the system's web view. Behind it is a small local server, `editor/app/main.cpp`, built on the game's own code: it checks levels with the loader the game uses. It only listens on 127.0.0.1. Edit a file in `editor/js/` and reopen the editor to see the change; nothing needs rebuilding for that.
+The interface is a web page written in plain JavaScript in `editor/js/`. A local server in `editor/app/main.cpp` listens on 127.0.0.1 and checks levels with the game's loader. Reopen the editor to pick up JavaScript changes.
 
-On Linux the window needs WebKitGTK's development files when you build:
+On Linux, CMake looks for an installed Chrome or Chromium to run the editor in its own window. On Wayland, this lets the compositor pace the editor on high-refresh displays. The window uses a dedicated editor profile for preferences such as the last level and zoom. The first launch with this engine starts with fresh view preferences.
 
-```
-sudo dnf install gtk4-devel webkitgtk6.0-devel       # Fedora
-sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev   # Ubuntu
-```
-
-Without them `smw_editor` still builds, and opens in the browser.
+WebKitGTK is the fallback window on Linux when its development files are installed at build time (`gtk4-devel webkitgtk6.0-devel` on Fedora or `libgtk-4-dev libwebkitgtk-6.0-dev` on Ubuntu). If neither window is available, the editor opens in the default browser.
 
 ## Working with the game
 
@@ -27,7 +22,7 @@ Without them `smw_editor` still builds, and opens in the browser.
 - **Live**: saves after every change, so the game updates as you paint.
 - **Play** (F5) saves and launches the game (`smw`, next to the editor) on this level. **Shift+F5** starts the player at the mouse.
 - After each save the level is loaded the way the game loads it, so a level the game can't load is reported straight away.
-- Closing the window with unsaved changes asks whether to save first.
+- Closing the window with unsaved edits prompts for confirmation. Cancel to keep editing or save with Ctrl+S.
 - Tileset PNGs edited elsewhere, such as in Aseprite, reload when you switch back to the editor.
 - New folders in `assets/tilesets/` (for example a `props` tileset) are added to `project.json` automatically, with their size read from the image. Save to keep them.
 
@@ -47,9 +42,11 @@ Without them `smw_editor` still builds, and opens in the browser.
 - **X / Y / Z** mirror, flip and rotate the brush, or the selection with the select tool. Multi-tile blocks turn as a whole.
 - **[ ]** switch layers. **G** toggles the grid, **C** the collision overlay. Press **?** in the editor for the full list.
 
+Switching tools or layers clears the selection. If you’re moving or pasting tiles, the editor places them at their current position on the original layer before switching.
+
 The grid's brightest lines mark screen edges: 256 × 224 px, which is 16 × 14 tiles.
 
-The size menu next to **Grid** sets the grid size (32 to 1 px). Objects and collision shapes snap to it, and the grid is drawn at that size; hold Shift to place or move by single pixels. Tiles are always 16 px.
+The **X** and **Y** fields next to **Grid** set the horizontal and vertical spacing in pixels. Objects and collision shapes snap to that grid. Hold Shift while placing or dragging to move by single pixels. Tiles are always 16 px.
 
 ## Object layers
 

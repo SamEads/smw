@@ -178,6 +178,16 @@
           "type": "beach_koopa",
           "x": 544,
           "y": 336
+        },
+        {
+          "type": "blue_block",
+          "x": 288,
+          "y": 384
+        },
+        {
+          "type": "beach_koopa_alt",
+          "x": 240,
+          "y": 400
         }
       ]
     },

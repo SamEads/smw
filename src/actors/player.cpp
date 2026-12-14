@@ -72,7 +72,7 @@ Player::Player(Room *room, const Game& game) : PhysicsEntity(room)
 
     collider = sf::FloatRect({ -4.0f, -14.0f }, { 8.0f, 14.0f });
 }
-#include <iostream>
+
 void Player::travel(const Travel& leg)
 {
     travelLeg = leg;
@@ -233,6 +233,7 @@ void Player::setCharacter(PlayerCharacter newCharacter)
 
     const char* characterName = character == PlayerCharacter::MARIO ? "mario" : "luigi";
     sprite.load(std::string("sprites/") + characterName + "_small");
+    sprite.play("idle");
     sprite.setOrigin(16.0f, 32.0f);
     // Fire and star colours: sprites/palettes/<name>_small.png, row 1 fire,
     // rows 2-9 star. Set sprite.paletteRow to use them.

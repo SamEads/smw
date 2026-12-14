@@ -36,8 +36,6 @@ const SLOPE_PRESETS = [
   { label: "Half-height flat", line: [0, 8, 16, 8] },
 ];
 
-// Grid sizes offered in the top bar, in px.
-const GRID_SIZES = [32, 16, 8, 4, 2, 1];
 
 const SHORTCUTS = [
   ["Tools", "B brush · E eraser · R rectangle · F fill · I picker · M select · P shapes · H pan"],
@@ -46,7 +44,7 @@ const SHORTCUTS = [
   ["Selection", "Ctrl+C copy · Ctrl+X cut · Ctrl+V paste · Delete clears · Ctrl+A all · Esc / Enter drops · arrows nudge · Alt+drag copies"],
   ["Object layers: brush", "Click places · drag paints one per grid cell · right-drag deletes · Alt+click picks the type · Shift: no snapping"],
   ["Object layers: select", "Click selects · Ctrl+click adds · drag an object to move · drag empty space to box-select · Alt+drag copies · arrows nudge 1px (Shift: one grid step) · Ctrl+C / X / V · Delete"],
-  ["Grid", "The size menu next to Grid sets what objects and shapes snap to (tiles are always 16 px)"],
+  ["Grid X / Y", "Set horizontal and vertical spacing in pixels for objects and shapes"],
   ["Shapes", "Click adds points · Enter / right-click / double-click finishes · Backspace removes a point · drag points to edit"],
   ["Layers", "[ and ] switch the active layer"],
   ["View", "Wheel zooms · Shift+wheel pans sideways · Space-drag or middle-drag pans · = / - zoom · 0 fits the level"],
@@ -108,15 +106,16 @@ export class UI {
       box.checked = editor.options[option];
       box.onchange = () => editor.setOption(option, box.checked);
     }
-    const snap = $("opt-snap");
-    snap.replaceChildren(...GRID_SIZES.map((v) => h("option", { value: v }, `${v} px`)));
-    snap.value = editor.options.snap;
-    snap.onchange = () => editor.setOption("snap", Number(snap.value));
+    for (const option of ["snapX", "snapY"]) {
+      const input = $(`opt-${option}`);
+      input.value = editor.options[option];
+      input.onchange = () => editor.setOption(option, input.valueAsNumber);
+    }
   }
 
   refreshOptions() {
     for (const option of ["grid", "collision", "dimOthers", "live"]) $(`opt-${option}`).checked = this.editor.options[option];
-    $("opt-snap").value = this.editor.options.snap;
+    for (const option of ["snapX", "snapY"]) $(`opt-${option}`).value = this.editor.options[option];
   }
 
   async refreshLevelList(selected) {

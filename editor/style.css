@@ -264,6 +264,16 @@ label.toggle input:focus-visible + span {
   font-weight: 700;
 }
 
+.grid-spacing {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.grid-spacing input {
+  width: 58px;
+}
+
 #dirty {
   color: var(--red);
   font: 700 11px ui-monospace, monospace;

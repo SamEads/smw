@@ -81,6 +81,13 @@ namespace
             { "beach_koopa", [](Type type, Room& room, const Json& data, float x, float y) -> GameObject*
                 { return colored(room.create<BeachKoopa>(&room, x, y), type, data); },
                 true, { shellColor() } },
+            { "beach_koopa_alt", [](Type type, Room& room, const Json& data, float x, float y) -> GameObject*
+                {
+                    auto kooper = colored(room.create<BeachKoopa>(&room, x, y), type, data);
+                    kooper->traits.walkSpeed = 1.5;
+                    return kooper;
+                },
+                true, { shellColor() } },
             { "koopa", [](Type type, Room& room, const Json& data, float x, float y) -> GameObject*
                 { return colored(room.create<Koopa>(&room, x, y), type, data); },
                 true, { shellColor() } },

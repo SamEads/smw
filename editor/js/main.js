@@ -15,6 +15,8 @@ const ZOOMS = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16];
 const UNDO_LIMIT = 300;
 const LIVE_SAVE_DELAY = 300;
 
+const validGridSize = (size) => Number.isSafeInteger(size) && size > 0;
+
 // The tool picked the first time a kind of layer is selected.
 const DEFAULT_TOOL = { tiles: "brush", objects: "brush", image: "hand" };
 
@@ -36,14 +38,17 @@ class Editor {
     this.shapeKind = "polyline";
     this.view = { x: 0, y: 0, zoom: 2 };
     this.hover = null;
+    const { snap, snapX, snapY, ...savedOptions } = JSON.parse(localStorage.getItem("editor.options") || "{}");
+    const gridSize = validGridSize(snap) ? snap : 16;
     this.options = {
       grid: true,
       collision: false,
       dimOthers: false,
       allLayers: false,
       live: false,
-      snap: 16,
-      ...JSON.parse(localStorage.getItem("editor.options") || "{}"),
+      ...savedOptions,
+      snapX: validGridSize(snapX) ? snapX : gridSize,
+      snapY: validGridSize(snapY) ? snapY : gridSize,
     };
     this.history = { undo: [], redo: [] };
     this.pending = null;
@@ -240,15 +245,16 @@ class Editor {
     };
   }
 
-  restore(snapshot) {
+  restore(snapshot, selection = null) {
     this.level = snapshot.level;
     if (snapshot.project !== JSON.stringify(this.project.data)) this.project.data = JSON.parse(snapshot.project);
     this.version = snapshot.version;
     this.activeLayer = Math.min(snapshot.activeLayer, this.level.layers.length - 1);
-    this.selection = snapshot.selection;
+    this.selection = selection;
     this.floating = null;
     this.selectedObject = null;
     this.selectedShape = null;
+    this.tools.cancel();
     this.collisionCache = null;
     this.renderer.invalidateAll();
     this.ui.refreshAll();
@@ -284,7 +290,7 @@ class Editor {
 
   // Throws away an edit in progress.
   cancel() {
-    if (this.pending) this.restore(this.pending);
+    if (this.pending) this.restore(this.pending, this.pending.selection);
     this.pending = null;
     this.changed = false;
   }
@@ -372,12 +378,16 @@ class Editor {
   }
 
   setActiveLayer(index) {
-    if (!this.level || index < 0 || index >= this.level.layers.length) return;
+    if (!this.level || index === this.activeLayer || index < 0 || index >= this.level.layers.length) return;
+    this.clearSelection();
     this.activeLayer = index;
+    this.refreshActiveLayer();
+  }
+
+  refreshActiveLayer() {
     // Switch to the tool last used on this kind of layer (or its default),
     // unless the current one is pan or shapes, which work everywhere.
     const kind = this.mode;
-    this.selectedObjects = this.selectedObjects.filter((object) => this.level.layerOf(object) === this.currentLayer());
     const remembered = this.toolForKind?.[kind] || DEFAULT_TOOL[kind] || "hand";
     if (!["hand", "shape"].includes(this.tool) || !TOOLS[this.tool]?.on.includes(kind)) {
       if (remembered !== this.tool) this.setTool(remembered);
@@ -415,7 +425,6 @@ class Editor {
     const current = this.currentLayer();
     const tileset = (current?.kind === "tiles" && current.tileset) || this.tileLayers()[0]?.tileset || this.project.tilesetNames()[0];
     if (!tileset) return this.ui.toast("project.json has no tilesets", "error");
-    this.begin();
     const layer = new Layer({
       name: this.uniqueLayerName("layer"),
       tileset,
@@ -446,7 +455,6 @@ class Editor {
 
   addObjectLayer() {
     const current = this.currentLayer();
-    this.begin();
     const layer = new ObjectLayer({ name: this.uniqueLayerName("objects"), depth: current ? current.depth - 1 : 0 });
     this.pushLayer(layer);
   }
@@ -455,7 +463,6 @@ class Editor {
     const files = await this.ui.loadBgFiles();
     if (!files.length) return this.ui.toast("No images in assets/bg", "error");
     const current = this.currentLayer();
-    this.begin();
     const layer = new ImageLayer({
       name: this.uniqueLayerName("image"),
       image: files[0],
@@ -466,37 +473,37 @@ class Editor {
   }
 
   pushLayer(layer) {
+    this.clearSelection();
+    this.begin();
     this.level.layers.push(layer);
+    this.activeLayer = this.level.layers.length - 1;
     this.mark();
     this.commit();
-    this.setActiveLayer(this.level.layers.length - 1);
+    this.refreshActiveLayer();
   }
 
   duplicateLayer() {
     const current = this.currentLayer();
     if (!current) return;
-    this.begin();
+    if (this.floating) this.tools.dropFloating();
     const copy = current.clone();
     copy.name = this.uniqueLayerName(`${current.name} copy`);
     copy._cache = null;
-    this.level.layers.push(copy);
-    this.activeLayer = this.level.layers.length - 1;
-    this.mark();
-    this.commit();
-    this.ui.refreshLayers();
+    this.pushLayer(copy);
   }
 
   deleteLayer() {
     const current = this.currentLayer();
     if (!current) return;
+    if (this.floating) this.tools.dropFloating();
     if (current.kind === "tiles" && current.tiles.some((v) => v) && !confirm(`Delete layer '${current.name}' and its tiles?`)) return;
+    this.clearSelection();
     this.begin();
     this.level.layers.splice(this.activeLayer, 1);
     this.activeLayer = Math.max(0, Math.min(this.activeLayer, this.level.layers.length - 1));
     this.mark();
     this.commit();
-    this.ui.refreshLayers();
-    this.ui.refreshPalette();
+    this.refreshActiveLayer();
   }
 
   // ------------------------------------------------------ brush / tools
@@ -519,15 +526,23 @@ class Editor {
   }
 
   setTool(tool) {
-    if (!TOOLS[tool]) return;
+    if (!TOOLS[tool] || tool === this.tool) return;
     if (!TOOLS[tool].on.includes(this.mode)) return this.status(`${TOOLS[tool].label} isn't for ${this.mode} layers`);
-    if (tool !== "select" && this.floating) this.tools.dropFloating();
-    this.tools.cancel();
+    this.clearSelection();
     this.tool = tool;
     // Each kind of layer remembers its own tool.
     (this.toolForKind ??= {})[this.mode] = tool;
     this.ui.refreshTool();
     this.render();
+  }
+
+  clearSelection() {
+    if (this.floating) this.tools.dropFloating();
+    else if (this.pending) this.commit();
+    this.tools.cancel();
+    this.selection = null;
+    this.selectedObjects = [];
+    this.selectedShape = null;
   }
 
   setBrush(stamp, { fromPalette = false } = {}) {
@@ -566,8 +581,8 @@ class Editor {
 
   // Snaps a world coordinate. `place`: floor to the cell (placing objects);
   // otherwise round to the nearest step (moving, shape points).
-  snap(value, free, place = false) {
-    const step = free ? 1 : this.options.snap;
+  snap(value, axis, free, place = false) {
+    const step = free ? 1 : this.options[axis === "x" ? "snapX" : "snapY"];
     return place ? Math.floor(value / step) * step : Math.round(value / step) * step;
   }
 
@@ -593,6 +608,10 @@ class Editor {
   }
 
   setOption(name, value) {
+    if ((name === "snapX" || name === "snapY") && !validGridSize(value)) {
+      this.ui.refreshOptions();
+      return;
+    }
     this.options[name] = value;
     localStorage.setItem("editor.options", JSON.stringify(this.options));
     if (name === "live" && value && this.isDirty()) this.save({ quiet: true });
@@ -822,7 +841,7 @@ class Editor {
           this.ui.refreshInspector();
           return true;
         }
-        if (key === "d") return (this.selectedObjects = []), this.ui.refreshInspector(), true;
+        if (key === "d") return this.clearSelection(), this.ui.refreshInspector(), true;
         return false;
       }
       if (key === "c") return this.tools.copySelection(false), true;
@@ -830,11 +849,12 @@ class Editor {
       if (key === "v") return this.tools.paste(), true;
       if (key === "a") {
         this.setTool("select");
+        if (this.floating) this.clearSelection();
         this.selection = { c: 0, r: 0, w: this.level.columns, h: this.level.rows };
         this.ui.refreshInspector();
         return true;
       }
-      if (key === "d") return (this.selection = null), this.ui.refreshInspector(), true;
+      if (key === "d") return this.clearSelection(), this.ui.refreshInspector(), true;
       return false;
     }
     if (this.tools.key(e)) return true;
@@ -844,10 +864,7 @@ class Editor {
       return true;
     }
     if (e.key === "Escape") {
-      if (this.floating) this.tools.dropFloating();
-      this.selection = null;
-      this.selectedObject = null;
-      this.selectedShape = null;
+      this.clearSelection();
       this.ui.refreshInspector();
       return true;
     }
@@ -866,11 +883,10 @@ class Editor {
         this.floating.c += dx;
         this.floating.r += dy;
       } else if (this.mode === "objects" && this.selectedObjects.length) {
-        const step = e.shiftKey ? this.options.snap : 1;
         this.begin();
         for (const object of this.selectedObjects) {
-          object.x += dx * step;
-          object.y += dy * step;
+          object.x += dx * (e.shiftKey ? this.options.snapX : 1);
+          object.y += dy * (e.shiftKey ? this.options.snapY : 1);
         }
         this.mark();
         this.commit();

@@ -27,7 +27,7 @@ Enemy::Enemy(Room* room, float x, float y) : PhysicsEntity(room)
     this->x = xPrevious = x;
     this->y = yPrevious = y;
 }
-
+#include<iostream>
 void Enemy::step()
 {
     if (removed)
@@ -57,6 +57,33 @@ void Enemy::step()
         --ignorePlayerFrames;
     else if (room->player)
         touchPlayer(*room->player);
+    
+    {
+        for (auto& o : room->objects)
+        {
+            if (o.get() == this)
+                continue;
+
+            Enemy* other = dynamic_cast<Enemy*>(o.get());
+            if (!other)
+                continue;
+            
+            sf::FloatRect theirRect, myRect;
+
+            getWorldBounds(myRect);
+            other->getWorldBounds(theirRect);
+            
+            auto intersection = theirRect.findIntersection(myRect);
+            if (!intersection.has_value())
+                continue;
+
+            bool differentDirections = hspd > 0 != other->hspd > 0;
+            direction = -direction;
+            if (differentDirections)
+                other->direction = -other->direction;
+        }
+    }
+
     animate();
 }
 

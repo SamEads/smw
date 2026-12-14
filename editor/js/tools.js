@@ -251,12 +251,12 @@ export class Tools {
     const editor = this.editor;
     if (!editor.clipboard || stampIsEmpty(editor.clipboard)) return;
     this.dropFloating();
+    editor.setTool("select");
     editor.begin();
     const hover = editor.hover || { c: 0, r: 0 };
     editor.floating = { stamp: cloneStamp(editor.clipboard), c: hover.c, r: hover.r };
     editor.selection = null;
     editor.mark();
-    editor.setTool("select");
   }
 
   deleteSelection() {
@@ -331,8 +331,8 @@ export class Tools {
       this.paintObjectAt(p);
     } else if (drag.mode === "objectMove") {
       // The grabbed object snaps; the rest of the selection keeps its offset from it.
-      const dx = editor.snap(p.x - drag.dx, p.shift) - drag.anchor.x;
-      const dy = editor.snap(p.y - drag.dy, p.shift) - drag.anchor.y;
+      const dx = editor.snap(p.x - drag.dx, "x", p.shift) - drag.anchor.x;
+      const dy = editor.snap(p.y - drag.dy, "y", p.shift) - drag.anchor.y;
       if (dx || dy) {
         for (const object of editor.selectedObjects) {
           object.x += dx;
@@ -509,16 +509,20 @@ export class Tools {
     // Dragging puts one object in every grid cell the pointer crosses. Placing
     // by the pixel (Shift, or a 1 px grid) is one object per click, so a
     // shaky click doesn't leave a smear of them.
-    this.drag = { mode: "objectPaint", layer, placed: new Set(), single: p.shift || editor.options.snap === 1 };
+    this.drag = { mode: "objectPaint", layer, placed: new Set(), single: p.shift || (editor.options.snapX === 1 && editor.options.snapY === 1) };
     editor.selectedObjects = [];
     this.paintObjectAt(p);
     editor.ui.refreshLayers();
   }
 
-  // Where the object brush would put an object for pointer `p`: its grid cell.
+  // The placement grid starts at the object's bounds. Save the corresponding
+  // anchor, which can be elsewhere on the sprite (e.g. the player's feet).
   objectPaintSpot(p) {
     const editor = this.editor;
-    return { x: editor.snap(p.x, p.shift, true), y: editor.snap(p.y, p.shift, true) };
+    const offset = editor.renderer.objectBounds({ type: editor.objectType, x: 0, y: 0 });
+    const x = editor.snap(p.x - offset.x, "x", p.shift, true);
+    const y = editor.snap(p.y - offset.y, "y", p.shift, true);
+    return { x, y };
   }
 
   paintObjectAt(p) {
@@ -591,8 +595,8 @@ export class Tools {
     const layer = editor.objectTargetLayer();
     if (!layer) return;
     const at = editor.hover || { x: editor.view.x + 32, y: editor.view.y + 32, shift: false };
-    const x = editor.snap(at.x, at.shift, true);
-    const y = editor.snap(at.y, at.shift, true);
+    const x = editor.snap(at.x, "x", at.shift, true);
+    const y = editor.snap(at.y, "y", at.shift, true);
     editor.begin();
     const pasted = copied.map((o) => ({ ...structuredClone(o), x: o.x + x, y: o.y + y }));
     layer.objects.push(...pasted);
@@ -634,8 +638,8 @@ export class Tools {
   shapeDown(p) {
     const editor = this.editor;
     const S = editor.renderer.scale;
-    const x = editor.snap(p.x, p.shift, false, true);
-    const y = editor.snap(p.y, p.shift, false, true);
+    const x = editor.snap(p.x, "x", p.shift);
+    const y = editor.snap(p.y, "y", p.shift);
 
     if (this.draft) {
       if (p.button === 2) return this.finishDraft();
@@ -682,8 +686,8 @@ export class Tools {
     const drag = this.drag;
     const shape = editor.level.shapes[drag.index];
     if (!shape) return;
-    const x = editor.snap(p.x, p.shift, false, true);
-    const y = editor.snap(p.y, p.shift, false, true);
+    const x = editor.snap(p.x, "x", p.shift);
+    const y = editor.snap(p.y, "y", p.shift);
     const dx = x - drag.start[0];
     const dy = y - drag.start[1];
     const original = drag.original;
@@ -705,8 +709,8 @@ export class Tools {
 
   finishRectShape(drag, p) {
     const editor = this.editor;
-    const x = editor.snap(p.x, p.shift, false, true);
-    const y = editor.snap(p.y, p.shift, false, true);
+    const x = editor.snap(p.x, "x", p.shift);
+    const y = editor.snap(p.y, "y", p.shift);
     const [sx, sy] = drag.start;
     const w = Math.abs(x - sx);
     const h = Math.abs(y - sy);
@@ -814,7 +818,6 @@ export class Tools {
     } else if (tool === "select" && drag && drag.mode === "marquee") {
       // marquee already drawn via editor.selection
     } else if (tool === "object" && editor.objectType && !hover.alt && (!drag || drag.mode === "objectPaint")) {
-      // Where the next object goes.
       const ghost = { type: editor.objectType, ...this.objectPaintSpot(hover) };
       ctx.globalAlpha = 0.55;
       renderer.drawObject(ghost, world, false);
@@ -840,8 +843,8 @@ export class Tools {
       }
     } else if (tool === "shape") {
       world();
-      const x = editor.snap(hover.x, hover.shift, false, true);
-      const y = editor.snap(hover.y, hover.shift, false, true);
+      const x = editor.snap(hover.x, "x", hover.shift);
+      const y = editor.snap(hover.y, "y", hover.shift);
       ctx.lineWidth = 1.5 / S;
       ctx.strokeStyle = "#ffffff";
       if (this.draft) {

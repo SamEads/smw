@@ -6,8 +6,7 @@
 //   smw_editor --port 9000 --serve    only serves it, on that port
 //
 // It lives next to the game in build/bin and uses the same assets/ folder.
-// The server only listens on 127.0.0.1. Without WebKitGTK's development
-// files (Linux) there is no window and it always uses the browser.
+// The server only listens on 127.0.0.1.
 
 #include <algorithm>
 #include <atomic>
@@ -45,6 +44,10 @@
 #include "project.h"
 #include "sprite.h"
 #include "textures.h"
+
+#ifdef SMW_EDITOR_CHROMIUM
+#include "chromium.h"
+#endif
 
 #ifdef SMW_EDITOR_WINDOW
 #include "webview/webview.h"
@@ -553,6 +556,20 @@ namespace
                 return "null";
             });
 #if defined(WEBVIEW_GTK)
+#if WEBKIT_CHECK_VERSION(2, 42, 0)
+            // Let requestAnimationFrame follow the monitor on high-refresh displays.
+            auto* settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(window.widget().value()));
+            g_autoptr(WebKitFeatureList) features = webkit_settings_get_all_features();
+            for (gsize i = 0; i < webkit_feature_list_get_length(features); ++i)
+            {
+                auto* feature = webkit_feature_list_get(features, i);
+                if (g_str_equal(webkit_feature_get_identifier(feature), "PreferPageRenderingUpdatesNear60FPS"))
+                {
+                    webkit_settings_set_feature_enabled(settings, feature, FALSE);
+                    break;
+                }
+            }
+#endif
             GtkWidget* const native = static_cast<GtkWidget*>(window.window().value());
 #if GTK_MAJOR_VERSION >= 4
             g_signal_connect(native, "close-request",
@@ -642,10 +659,16 @@ int main(int argc, char** argv)
     std::cout << "Level editor at " << url << std::endl;
 
     int result = -1;
-#ifdef SMW_EDITOR_WINDOW
     if (!browser && !serveOnly)
-        result = runWindow(url);
+    {
+#ifdef SMW_EDITOR_CHROMIUM
+        result = runChromiumWindow(url, port, asked > 0 || port == USUAL_PORT);
 #endif
+#ifdef SMW_EDITOR_WINDOW
+        if (result < 0)
+            result = runWindow(url);
+#endif
+    }
     if (result < 0)
     {
         // No window: serve until stopped (Ctrl+C).
